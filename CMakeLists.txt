@@ -116,6 +116,7 @@ target_compile_definitions(dcpverify PRIVATE DCP_VERSION="${PROJECT_VERSION}")
 # Command-line tool.
 add_executable(dcpmaker
   src/cli/main.cpp
+  src/cli/frame.cpp
   src/cli/probe.cpp
   src/cli/project.cpp
   src/cli/encode.cpp

@@ -57,6 +57,11 @@ class Decoder {
  public:
   explicit Decoder(OpenedStream& s) : s_(s), packet_(make_packet()) {}
   bool next(AVFrame* frame);
+  // After a seek and avcodec_flush_buffers(): start reading packets again.
+  void reset() {
+    input_done_ = false;
+    drained_ = false;
+  }
 
  private:
   OpenedStream& s_;

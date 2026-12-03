@@ -4,6 +4,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include <algorithm>
 #include <cstring>
 
 #include "dcp/core/error.hpp"
@@ -58,8 +59,49 @@ class FfmpegVideoSource final : public VideoSource {
   const VideoInfo& info() const override { return info_; }
   std::int64_t position() const override { return position_; }
 
+  void seek(std::int64_t frame) override {
+    if (frame < 0) throw Error("seek: negative frame number");
+    const AVStream* st = stream_.stream();
+    seek_target_ = stream_start() + av_rescale_q(frame, frame_time(), st->time_base);
+    // Start a little before the frame: demuxers find key frames by decode
+    // time, which runs ahead of presentation time when frames are reordered.
+    seek_back_ = st->codecpar->video_delay + 1;
+    start_seek();
+    position_ = frame;
+  }
+
   bool read(ImageF32& out) override {
-    if (!decoder_.next(frame_.get())) return false;
+    for (;;) {
+      if (!decoder_.next(frame_.get())) {
+        if (await_key_) throw Error("cannot seek: no key frame was found");
+        return false;
+      }
+      if (!seeking_) break;
+      const std::int64_t pts = frame_->best_effort_timestamp;
+      // Half a frame of slack covers time stamps rounded to the time base.
+      const std::int64_t slack = av_rescale_q(1, frame_time(), stream_.stream()->time_base) / 2;
+      if (await_key_) {
+        // Frames before the first key frame lean on pictures from before the
+        // seek point and cannot be trusted.
+        if (!is_key_frame(frame_.get())) {
+          av_frame_unref(frame_.get());
+          continue;
+        }
+        await_key_ = false;
+        if (pts != AV_NOPTS_VALUE && pts > seek_target_ + slack && !seek_from_start_) {
+          // Landed after the frame asked for: go back further.
+          av_frame_unref(frame_.get());
+          seek_back_ *= 2;
+          start_seek();
+          continue;
+        }
+      }
+      if (pts == AV_NOPTS_VALUE || pts >= seek_target_ - slack) {
+        seeking_ = false;
+        break;
+      }
+      av_frame_unref(frame_.get());
+    }
     AVFrame* src = frame_.get();
     apply_colour_defaults(src);
 
@@ -78,6 +120,41 @@ class FfmpegVideoSource final : public VideoSource {
   }
 
  private:
+  AVRational frame_time() const {
+    return {static_cast<int>(info_.frame_rate.den), static_cast<int>(info_.frame_rate.num)};
+  }
+
+  std::int64_t stream_start() const {
+    const AVStream* st = stream_.stream();
+    return st->start_time == AV_NOPTS_VALUE ? 0 : st->start_time;
+  }
+
+  static bool is_key_frame(const AVFrame* f) {
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(58, 7, 100)
+    return (f->flags & AV_FRAME_FLAG_KEY) != 0;
+#else
+    return f->key_frame != 0;
+#endif
+  }
+
+  // Jumps to the key frame at or before (seek_target_ - seek_back_ frames).
+  void start_seek() {
+    const AVStream* st = stream_.stream();
+    const std::int64_t start = stream_start();
+    const std::int64_t ts = std::max(start, seek_target_ - av_rescale_q(seek_back_, frame_time(), st->time_base));
+    seek_from_start_ = ts <= start;
+    if (av_seek_frame(stream_.format.get(), stream_.stream_index, ts, AVSEEK_FLAG_BACKWARD) < 0) {
+      // Some demuxers (image2) refuse a time past the end: start from the
+      // beginning, read() then runs off the end and returns false.
+      check(av_seek_frame(stream_.format.get(), stream_.stream_index, start, AVSEEK_FLAG_BACKWARD), "seek");
+      seek_from_start_ = true;
+    }
+    avcodec_flush_buffers(stream_.codec.get());
+    decoder_.reset();
+    seeking_ = true;
+    await_key_ = true;
+  }
+
   // Fallback for formats convert_exact() does not handle (float/EXR, palette,
   // Bayer, 4:1:1 ...). Float sources keep values above 1.0.
   // Uses the stateful swscale API, available in every FFmpeg >= 5 (Ubuntu
@@ -153,6 +230,12 @@ class FfmpegVideoSource final : public VideoSource {
   SwsPtr sws_;
   VideoInfo info_;
   std::int64_t position_ = 0;
+  // After seek(): frames are dropped until the one at seek_target_.
+  bool seeking_ = false;
+  bool await_key_ = false;          // nothing is kept before the first key frame
+  bool seek_from_start_ = false;    // the seek went to the first frame of the stream
+  std::int64_t seek_target_ = 0;    // presentation time, stream time base
+  std::int64_t seek_back_ = 1;      // frames to start ahead of the target
 };
 
 }  // namespace

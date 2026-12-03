@@ -183,6 +183,63 @@ TEST_CASE("23.976 source is flagged as a drop-frame rate", "[input][video]") {
   REQUIRE(range_of(img.g).lo == Approx(128.0f / 255.0f).margin(0.003));
 }
 
+namespace {
+float mean_of(const std::vector<float>& v) {
+  double sum = 0;
+  for (float x : v) sum += x;
+  return static_cast<float>(sum / static_cast<double>(v.size()));
+}
+}  // namespace
+
+TEST_CASE("seek: the next frame read is the one asked for (long GOP, B-frames, 23.976)", "[input][video][seek]") {
+  auto src = VideoSource::open(kMedia / "seek_ramp_23976.mov");
+  REQUIRE(src->info().frame_rate == dcp::Rational(24000, 1001));
+  dcp::ImageF32 img;
+
+  // Reference: every frame in order. Frame N has Y = 16 + 4 N.
+  std::vector<float> ref;
+  while (src->read(img)) ref.push_back(mean_of(img.g));
+  REQUIRE(ref.size() == 48);
+  for (std::size_t i = 0; i < ref.size(); ++i) {
+    REQUIRE(ref[i] == Approx(4.0f * static_cast<float>(i) / 219.0f).margin(0.006));
+  }
+
+  for (const std::int64_t k : {30, 0, 47, 13, 12, 11, 1, 36}) {
+    INFO("frame " << k);
+    src->seek(k);
+    REQUIRE(src->position() == k);
+    REQUIRE(src->read(img));
+    REQUIRE(mean_of(img.g) == Approx(ref[static_cast<std::size_t>(k)]).margin(1e-6));
+    REQUIRE(src->position() == k + 1);
+    if (k + 1 < 48) {  // and reading goes on from there
+      REQUIRE(src->read(img));
+      REQUIRE(mean_of(img.g) == Approx(ref[static_cast<std::size_t>(k) + 1]).margin(1e-6));
+    }
+  }
+
+  src->seek(48);  // one past the last frame
+  REQUIRE_FALSE(src->read(img));
+  src->seek(5);   // still usable after running off the end
+  REQUIRE(src->read(img));
+  REQUIRE(mean_of(img.g) == Approx(ref[5]).margin(1e-6));
+  REQUIRE_THROWS_AS(src->seek(-1), dcp::Error);
+}
+
+TEST_CASE("seek in an image sequence", "[input][video][seek]") {
+  auto src = VideoSource::open_sequence((kMedia / "png_seq" / "f_%06d.png").string(), dcp::Rational(24), 1000);
+  dcp::ImageF32 img;
+  src->seek(2);  // white
+  REQUIRE(src->read(img));
+  REQUIRE(range_of(img.b).lo == Approx(1.0f).margin(1e-6));
+  REQUIRE_FALSE(src->read(img));
+  src->seek(0);  // red
+  REQUIRE(src->read(img));
+  REQUIRE(range_of(img.r).lo == Approx(1.0f).margin(1e-6));
+  REQUIRE(range_of(img.b).hi == Approx(0.0f).margin(1e-6));
+  src->seek(3);  // past the end
+  REQUIRE_FALSE(src->read(img));
+}
+
 TEST_CASE("missing files and streams throw dcp::Error", "[input]") {
   REQUIRE_THROWS_AS(VideoSource::open(kMedia / "does_not_exist.mov"), dcp::Error);
   REQUIRE_THROWS_AS(VideoSource::open(kMedia / "dc_48k_51.wav"), dcp::Error);  // no video

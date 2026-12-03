@@ -103,6 +103,13 @@ def main(out):
            "-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le",
            os.path.join(out, "prores_grey_23976.mov"))
 
+    # Seeking: 48 frames at 23.976 whose luma rises with the frame number
+    # (Y = 16 + 4 N), MPEG-4 with a 12-frame GOP and B-frames, so a seek has to
+    # land on a key frame and decode forward in presentation order.
+    ffmpeg("-f", "lavfi", "-i", "nullsrc=s=160x90:r=24000/1001,format=yuv420p,geq=lum=16+4*N:cb=128:cr=128",
+           "-frames:v", "48", "-c:v", "mpeg4", "-g", "12", "-bf", "2", "-q:v", "2",
+           os.path.join(out, "seek_ramp_23976.mov"))
+
     # 44.1 kHz 24-bit stereo, 1 s, 1 kHz sine at amplitude 0.5.
     ffmpeg("-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*1000*t):s=44100:d=1",
            "-c:a", "pcm_s24le", os.path.join(out, "sine_44k1_stereo.wav"))

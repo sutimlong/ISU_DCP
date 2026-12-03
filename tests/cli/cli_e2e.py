@@ -41,6 +41,32 @@ def run(*args, env=None, expect=0):
     return p
 
 
+def read_png_rgb(path, width, height):
+    """Pixel bytes of an 8-bit RGB PNG whose rows use filter 0 (what dcpmaker frame writes)."""
+    import struct
+    import zlib
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat, header = 8, b"", None
+    while pos < len(data):
+        (n,), kind = struct.unpack(">I", data[pos:pos + 4]), data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + n]
+        (crc,) = struct.unpack(">I", data[pos + 8 + n:pos + 12 + n])
+        assert crc == zlib.crc32(kind + body), f"bad CRC in {kind}"
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    assert header == (width, height, 8, 2, 0, 0, 0), header
+    raw = zlib.decompress(idat)
+    row = 1 + width * 3
+    assert len(raw) == row * height, len(raw)
+    assert all(raw[y * row] == 0 for y in range(height)), "rows must use filter 0"
+    return b"".join(raw[y * row + 1:(y + 1) * row] for y in range(height))
+
+
 def check_against_schema(project):
     """The project file uses only keys and values that docs/project.schema.json allows
     (a small structural check: no jsonschema module is needed)."""
@@ -121,6 +147,20 @@ def main():
     f = json.loads(run(dcpmaker, "probe", os.path.join(fonts, "dcp_test_cjk.ttf"), env=env).stdout)
     assert f["kind"] == "font" and f["font"]["glyphs"] > 0, f
     run(dcpmaker, "probe", os.path.join(out, "nothing.mov"), env=env, expect=1)
+
+    # frame: one source frame as a PNG (stored deflate), scaled, never enlarged.
+    shots = {}
+    for index in (0, 100, SECONDS * 24 - 1):
+        png = os.path.join(out, f"frame_{index}.png")
+        j = json.loads(run(dcpmaker, "frame", media, index, png, "--width", "320", env=env).stdout)
+        assert (j["index"], j["width"], j["height"]) == (index, 320, 180), j
+        shots[index] = read_png_rgb(png, 320, 180)
+    assert len(set(shots.values())) == 3, "testsrc2 frames must differ"
+    j = json.loads(run(dcpmaker, "frame", media, 0, os.path.join(out, "full.png"), "--width", "5000", env=env).stdout)
+    assert (j["width"], j["height"]) == (1920, 1080), j
+    past = run(dcpmaker, "frame", media, SECONDS * 24, os.path.join(out, "past.png"), env=env, expect=1)
+    assert "past the end" in past.stderr, past.stderr
+    run(dcpmaker, "frame", media, "x", os.path.join(out, "x.png"), env=env, expect=2)
 
     enc = run(dcpmaker, "encode", project, "--progress", env=env).stdout.splitlines()
     steps = [l.split() for l in enc if l.startswith("progress ")]

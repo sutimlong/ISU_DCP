@@ -69,8 +69,16 @@ class VideoSource {
   // out is resized if needed.
   virtual bool read(ImageF32& out) = 0;
 
-  // Frames returned so far.
+  // Index of the frame the next read() returns: frames returned so far, or
+  // the frame last asked for with seek().
   virtual std::int64_t position() const = 0;
+
+  // Makes the next read() return frame `frame` (0 = first). A frame past the
+  // end is not an error: read() then returns false. Seeks to the key frame
+  // before it and decodes forward, so the result is the same frame a
+  // sequential read gives. Throws dcp::Error for a negative index or a
+  // source that cannot seek.
+  virtual void seek(std::int64_t frame) = 0;
 };
 
 }  // namespace dcp::input

@@ -7,6 +7,7 @@
 //   dcpmaker verify <dcp-folder> [--json F] [--html F] [--clairmeta] ...
 //   dcpmaker cert init|show|backup|restore
 //   dcpmaker probe <file> [--font FILE]
+//   dcpmaker frame <file> <index> <out.png> [--width W] [--sequence ...]
 //   dcpmaker version
 //
 // Exit status: 0 success, 1 failure (or verification errors), 2 usage error.
@@ -33,6 +34,7 @@
 #include "dcp/security/certificate.hpp"
 #include "dcp/verify/verifier.hpp"
 #include "encode.hpp"
+#include "frame.hpp"
 #include "probe.hpp"
 #include "project.hpp"
 
@@ -72,6 +74,8 @@ const char* kUsage = R"(usage: dcpmaker <command> [arguments]
   cert backup <folder> [--keystore DIR]
   cert restore <folder> [--keystore DIR]
   probe <file> [--font FILE]   (JSON: movie/audio, .srt with font coverage, .ttf)
+  frame <file> <index> <out.png> [--width W]   (one source frame as a PNG; index 0 = first)
+  frame <pattern> <index> <out.png> --sequence [--rate N] [--start-number N] [--width W]
   version
 
 Environment: DCPMAKER_KEYSTORE (signing keystore folder), DCPMAKER_KEY_PASSPHRASE
@@ -520,6 +524,28 @@ int cmd_probe(int argc, char** argv) {
   return 0;
 }
 
+int cmd_frame(int argc, char** argv) {
+  const Args a = parse_args(argc, argv, 2, {"width", "rate", "start-number"}, {"sequence"});
+  need(a, 3, "dcpmaker frame <file> <index> <out.png> [--width W] [--sequence [--rate N] [--start-number N]]");
+  long long index = -1;
+  try {
+    std::size_t used = 0;
+    index = std::stoll(a.pos[1], &used);
+    if (used != a.pos[1].size()) index = -1;
+  } catch (...) {
+  }
+  if (index < 0) throw Usage("frame: <index> is a frame number, 0 for the first frame");
+  FrameOptions o;
+  o.width = static_cast<int>(a.integer("width", 0));
+  o.sequence = a.flag("sequence");
+  o.sequence_rate = static_cast<int>(a.integer("rate", 24));
+  o.start_number = a.integer("start-number", 0);
+  if (o.width < 0 || o.sequence_rate <= 0 || o.start_number < 0) throw Usage("frame: --width, --rate and --start-number must be positive");
+  std::cout << write_frame_png(a.pos[0], index, a.pos[2], o).dump(2, ' ', false, nlohmann::json::error_handler_t::replace)
+            << "\n";
+  return 0;
+}
+
 int cmd_version() {
   const auto ff = dcp::input::ffmpeg_build_info();
   std::cout << "dcpmaker " << DCP_VERSION << "\nFFmpeg " << ff.version << " (" << ff.license << ")\n";
@@ -543,6 +569,7 @@ int main(int argc, char** argv) {
     if (cmd == "verify") return cmd_verify(argc, argv);
     if (cmd == "cert") return cmd_cert(argc, argv);
     if (cmd == "probe") return cmd_probe(argc, argv);
+    if (cmd == "frame") return cmd_frame(argc, argv);
     if (cmd == "version" || cmd == "--version") return cmd_version();
     if (cmd == "help" || cmd == "--help" || cmd == "-h") {
       std::cout << kUsage;
