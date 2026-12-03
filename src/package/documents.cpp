@@ -182,6 +182,9 @@ std::vector<Finding> check_cpl(const Cpl& c) {
     }
     for (const auto& m : r.markers) {
       labels.insert(m.label);
+      if ((m.scope.empty() || m.scope == kStandardMarkerScope) && !is_standard_marker_label(m.label)) {
+        err("CPL-MARKERS", where + ": marker label '" + m.label + "' is not in ST 429-7 Table 4");
+      }
       if (m.offset < 0 || m.offset >= r.picture.duration) err("CPL-MARKERS", where + ": marker " + m.label + " outside the reel");
     }
   }
@@ -269,12 +272,13 @@ std::string write_cpl(const Cpl& c) {
     w.open("AssetList");
     if (!r.markers.empty()) {
       w.open("MainMarkers");
+      // ST 429-7 example: Id, EditRate, IntrinsicDuration (= reel duration),
+      // no EntryPoint/Duration (libdcp's Bv2.1 verifier rejects them here).
       TrackRef m;
       m.id = r.markers_id;
       m.edit_rate = r.picture.edit_rate;
       m.intrinsic_duration = r.picture.duration;
-      m.duration = r.picture.duration;
-      generic_asset(w, m);
+      generic_asset(w, m, false);
       w.open("MarkerList");
       for (const auto& mk : r.markers) {
         w.open("Marker");
@@ -367,6 +371,12 @@ std::string write_pkl(const Pkl& p) {
   w.close();
   w.close();
   return w.str();
+}
+
+bool is_standard_marker_label(const std::string& label) {
+  static const std::set<std::string> kLabels{"FFOC", "LFOC", "FFTC", "LFTC", "FFOI", "LFOI",
+                                             "FFEC", "LFEC", "FFOB", "LFOB", "FFMC", "LFMC"};
+  return kLabels.count(label) != 0;
 }
 
 bool is_valid_asset_path(const std::string& path) {

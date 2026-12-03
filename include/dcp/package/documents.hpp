@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dcp/core/finding.hpp"
@@ -40,9 +41,18 @@ struct TrackRef {
 };
 
 struct Marker {
-  std::string label;    // FFOC, LFOC, FFEC, FFMC, ... (ST 429-7 Table 4)
-  std::int64_t offset;  // edit units from the start of the reel
+  Marker() = default;
+  Marker(std::string l, std::int64_t o, std::string s = {}) : label(std::move(l)), offset(o), scope(std::move(s)) {}
+  std::string label;       // FFOC, LFOC, FFEC, FFMC, ... (ST 429-7 Table 4)
+  std::int64_t offset = 0; // edit units from the start of the reel
+  std::string scope;       // Label@scope as read; empty = the standard-markers default (dcpmaker never writes one)
 };
+
+// ST 429-7:2006 8.3.1 Marker Label: without a scope attribute (or with the
+// default "...CPL#standard-markers") the label must be one of Table 4:
+// FFOC LFOC FFTC LFTC FFOI LFOI FFEC LFEC FFOB LFOB FFMC LFMC.
+inline constexpr const char* kStandardMarkerScope = "http://www.smpte-ra.org/schemas/429-7/2006/CPL#standard-markers";
+bool is_standard_marker_label(const std::string& label);
 
 struct Reel {
   UUID id;

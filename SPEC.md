@@ -228,3 +228,13 @@
 - `ScreenAspectRatio` 寫未約分的寬高（`1998 1080`）；約分後（`37 20`）在 XSD 上合法但與業界慣例不同
 - CPL 的 XSD 以 `processContents="lax"` 收 ST 429-16 metadata：只載入 CPL XSD 時 metadata 等於沒驗 → 用 `schemas/cpl-validation.xsd` 同時載入兩份 schema（有負面測試保證）
 - 測試用固定 IssueDate 可能落在未來，ClairMeta 會判 post-dated 錯誤 → 端到端測試用目前時間
+- 聲音整支節目只算一次、再依 reel 切開：逐 reel 各自重取樣會在 reel 邊界不連續，且 `render_sound_track` 為了計算截斷會多讀到結尾後 10 秒
+- XML-DSig 的 KeyInfo：ST 430-3 §8.4 不限順序，但 ClairMeta 把第 0 張當葉證書 → 一律葉證書在前、根在後（反序時內建驗證器給 SIG-KEYINFO 警告）
+- ClairMeta 要求簽章葉證書的 KeyUsage 同時有 digitalSignature 與 keyEncipherment → 自產葉證書兩者都設
+- ClairMeta 把 IssueDate 當成無時區時間來比對證書效期 → 自產證書 notBefore 往前推 1 天；證書效期一律截在 2038-01-19 之前（UTCTime / 32 位元 time_t）
+- DCP-o-matic（libdcp）對帶時區的字幕 IssueDate 給「invalid value」警告；ST 428-7 是 xs:dateTime、範例帶時區 → 維持帶時區，列為交付 preset 候選
+- ClairMeta 1.6.3 的 `check_subtitle_cpl_language` 用 pycountry 查語言，遇到帶子標籤的 RFC 5646 標籤（`zh-Hant`、`zh-TW`）會內部錯誤 → 若交付 QC 跑 ClairMeta，字幕語言用 `zh`（或 3 字母碼）；dcpmaker 不會擅自改使用者的標籤
+- 第一個 reel 短於 4 秒 + 15 格時，RP 428-22 空白字幕只能放在 4 秒前，ClairMeta 與 DCP-o-matic 都會警告「第一句字幕早於 4 秒」→ encode 與內建驗證器同樣給 SUB-FIRST-TIME-IN 警告
+- MainMarkers 的 Label 沒有 scope 屬性時只能用 ST 429-7:2006 §8.3.1 Table 4 的 12 個值（FFOC/LFOC/FFTC/LFTC/FFOI/LFOI/FFEC/LFEC/FFOB/LFOB/FFMC/LFMC）
+- 簽章金鑰庫備份就是整個資料夾的複本；私鑰只有在設了密語時才以 PKCS#8 + AES-256-CBC 加密，沒有密語的備份等於明文私鑰
+- DCP-o-matic（libdcp）的字幕每行 52 / 79「字元」上限看來是以 UTF-8 位元組計：19 個中文字（57 位元組）就會出現「more than 52 characters」警告 → 內建驗證器照字元數算（SUB-LINE-LENGTH），中文每行超過 17 字時預期 DCP-o-matic 會有這個警告；可列為 CJK 交付 preset 候選

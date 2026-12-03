@@ -5,6 +5,7 @@
 
 #include "dcp/core/error.hpp"
 #include "dcp/core/hash.hpp"
+#include "dcp/security/signature.hpp"
 #include "dcp/subtitle/dcst.hpp"
 
 namespace dcp::pkg {
@@ -79,11 +80,19 @@ void write_file(const fs::path& p, const std::string& data) {
 
 }  // namespace
 
-DcpResult write_dcp(const fs::path& dir, const PackageInfo& info, const std::vector<ReelTracks>& reels) {
+DcpResult write_dcp(const fs::path& dir, const PackageInfo& info, const std::vector<ReelTracks>& reels,
+                    const sec::SigningIdentity* signer) {
   if (reels.empty()) throw Error("write_dcp: no reels");
   if (!fs::is_directory(dir)) throw Error("write_dcp: " + dir.string() + " is not a folder");
 
   const std::string issue_date = info.issue_date.empty() ? sub::issue_date_now() : info.issue_date;
+  std::vector<Finding> signer_findings;
+  if (signer) {
+    signer_findings = sec::check_chain(signer->chain, sec::parse_xs_datetime(issue_date), "CS");
+    for (const auto& f : signer_findings) {
+      if (f.level == Level::Error) throw Error("signing certificate chain: " + f.rule + ": " + f.message);
+    }
+  }
   std::vector<FileEntry> files;
   std::set<UUID> ids;
   auto add = [&](const FileEntry& e) {
@@ -174,7 +183,9 @@ DcpResult write_dcp(const fs::path& dir, const PackageInfo& info, const std::vec
 
   DcpResult result;
   result.findings = check_cpl(cpl);
-  const std::string cpl_xml = write_cpl(cpl);  // throws on errors
+  for (auto& f : signer_findings) result.findings.push_back(std::move(f));
+  std::string cpl_xml = write_cpl(cpl);  // throws on errors
+  if (signer) cpl_xml = sec::sign_document(cpl_xml, *signer);
 
   const std::string cpl_name = "CPL_" + cpl.id.str() + ".xml";
   FileEntry ce{cpl.id, cpl_name, sha1_base64(cpl_xml), cpl_xml.size(), "text/xml"};
@@ -192,7 +203,8 @@ DcpResult write_dcp(const fs::path& dir, const PackageInfo& info, const std::vec
     if (f.id == ce.id) continue;
     pkl.assets.push_back({f.id, "", f.hash, f.size, f.type, fs::path(f.path).filename().string()});
   }
-  const std::string pkl_xml = write_pkl(pkl);
+  std::string pkl_xml = write_pkl(pkl);
+  if (signer) pkl_xml = sec::sign_document(pkl_xml, *signer);
   const std::string pkl_name = "PKL_" + pkl.id.str() + ".xml";
 
   AssetMap am;

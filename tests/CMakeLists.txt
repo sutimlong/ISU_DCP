@@ -56,9 +56,22 @@ catch_discover_tests(dcp_subtitle_tests PROPERTIES FIXTURES_REQUIRED test_fonts)
 # end-to-end two-reel DCP left in ${DCP_TEST_OUT_DIR}/e2e for ClairMeta.
 set(DCP_TEST_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/dcp_out)
 add_executable(dcp_package_tests unit/test_package.cpp)
-target_link_libraries(dcp_package_tests PRIVATE dcp::pkg dcp::j2k LibXml2::LibXml2 Catch2::Catch2WithMain)
+target_link_libraries(dcp_package_tests PRIVATE dcp::pkg dcp::verify dcp::j2k LibXml2::LibXml2 Catch2::Catch2WithMain)
 target_compile_definitions(dcp_package_tests PRIVATE
   DCP_TEST_FONT_DIR="${DCP_TEST_FONT_DIR}"
   DCP_TEST_OUT_DIR="${DCP_TEST_OUT_DIR}"
   DCP_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schemas")
-catch_discover_tests(dcp_package_tests PROPERTIES FIXTURES_REQUIRED test_fonts)
+# The end-to-end and verifier cases share tests/dcp_out: never run them in parallel.
+catch_discover_tests(dcp_package_tests PROPERTIES FIXTURES_REQUIRED test_fonts RESOURCE_LOCK dcp_out)
+
+# Security layer: ST 430-2 certificates, keystore, XML-DSig.
+add_executable(dcp_security_tests unit/test_security.cpp)
+target_link_libraries(dcp_security_tests PRIVATE dcp::sec Catch2::Catch2WithMain)
+catch_discover_tests(dcp_security_tests)
+
+# Command line, end to end: synthetic media -> new/add/encode/package/verify.
+# Leaves a DCP in ${CMAKE_CURRENT_BINARY_DIR}/cli_out/dcp for ClairMeta.
+add_test(NAME cli_e2e
+  COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/cli_e2e.py
+          $<TARGET_FILE:dcpmaker> ${CMAKE_CURRENT_BINARY_DIR}/cli_out ${DCP_TEST_FONT_DIR})
+set_tests_properties(cli_e2e PROPERTIES FIXTURES_REQUIRED test_fonts TIMEOUT 1200)

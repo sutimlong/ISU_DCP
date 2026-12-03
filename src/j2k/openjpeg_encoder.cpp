@@ -143,6 +143,10 @@ class OpenJpegEncoder final : public Encoder {
     p.max_cs_size = static_cast<int>(std::min(lim.frame, target));
     p.max_comp_size = static_cast<int>(lim.component);
     p.irreversible = 1;
+    // Irreversible component transform (ICT) over X'Y'Z'. ISO/IEC 15444-1
+    // Table A.46 allows any transform for Rsiz 3/4, but DCP verifiers
+    // (libdcp/DCP-o-matic) reject MCT = 0 and every DCP encoder uses ICT.
+    p.tcp_mct = 1;
     // Everything else D-Cinema needs (single tile, 32x32 blocks, CPRL / POC,
     // tile-parts per component, precincts) is set by OpenJPEG's cinema
     // profile setup; check_codestream() verifies the result.

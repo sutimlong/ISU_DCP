@@ -21,7 +21,9 @@
 #include "dcp/package/documents.hpp"
 #include "dcp/package/mxf.hpp"
 #include "dcp/package/naming.hpp"
+#include "dcp/security/signature.hpp"
 #include "dcp/subtitle/dcst.hpp"
+#include "dcp/verify/verifier.hpp"
 #include "dcp/xml/schema.hpp"
 
 using namespace dcp;
@@ -327,6 +329,9 @@ TEST_CASE("CPL: Bv2.1 document passes ST 429-7 + ST 429-16 schemas", "[package][
   REQUIRE(x.count("//c:Reel[2]//m:CompositionMetadataAsset") == 0);
   REQUIRE(x.str("//c:Reel[1]//c:MainPicture/c:ScreenAspectRatio") == "1998 1080");
   REQUIRE(x.str("//c:Reel[1]//c:MainPicture/c:FrameRate") == "24 1");
+  REQUIRE(x.str("//c:Reel[1]/c:AssetList/c:MainMarkers/c:IntrinsicDuration") == "48");
+  REQUIRE(x.count("//c:MainMarkers/c:EntryPoint") == 0);
+  REQUIRE(x.count("//c:MainMarkers/c:Duration") == 0);
 
   // Markers: FFOC 1, LFOC = last reel duration - 1 (RDD 52 8.5).
   REQUIRE(x.str("//c:Reel[1]//c:Marker[c:Label='FFOC']/c:Offset") == "1");
@@ -403,6 +408,21 @@ TEST_CASE("CPL: rule checks", "[package][cpl]") {
     REQUIRE(has_rule(check_cpl(c), "CPL-MARKERS"));
     c.kind = ContentKind::Trailer;
     REQUIRE_FALSE(has_errors(check_cpl(c)));
+  }
+  SECTION("marker labels outside ST 429-7 Table 4, unless another scope is given") {
+    Cpl c = sample_cpl(false);
+    REQUIRE_FALSE(has_errors(check_cpl(c)));
+    c.reels[0].markers.emplace_back("FFXX", 3);
+    REQUIRE(has_rule(check_cpl(c), "CPL-MARKERS"));
+    c.reels[0].markers.back().scope = kStandardMarkerScope;
+    REQUIRE(has_rule(check_cpl(c), "CPL-MARKERS"));
+    c.reels[0].markers.back().scope = "urn:example:custom-markers";
+    REQUIRE_FALSE(has_errors(check_cpl(c)));
+    for (const char* l : {"FFOC", "LFOC", "FFTC", "LFTC", "FFOI", "LFOI", "FFEC", "LFEC", "FFOB", "LFOB", "FFMC", "LFMC"}) {
+      REQUIRE(is_standard_marker_label(l));
+    }
+    REQUIRE_FALSE(is_standard_marker_label("ffoc"));
+    REQUIRE_FALSE(is_standard_marker_label("FFHS"));
   }
   SECTION("subtitle entry point") {
     Cpl c = sample_cpl(true);
@@ -592,6 +612,7 @@ namespace {
 
 struct E2E {
   fs::path dir;
+  PackageInfo info;
   DcpResult result;
   std::vector<ReelTracks> reels;
   UUID font_id;
@@ -692,7 +713,12 @@ const E2E& e2e() {
     info.sound_language = "en";
     info.release_territory = "US";
     info.markers = {{"FFEC", 12}, {"FFMC", 186}};
-    e.result = write_dcp(e.dir, info, e.reels);
+    sec::ChainOptions co;
+    co.organization = "dcpmaker.test";
+    co.organizational_unit = "tests";
+    const sec::GeneratedChain chain = sec::generate_chain(co);
+    e.info = info;
+    e.result = write_dcp(e.dir, info, e.reels, &chain.signer);
     return e;
   }();
   return e;
@@ -773,6 +799,15 @@ TEST_CASE("end to end: CPL, PKL, ASSETMAP describe the files on disk", "[package
   const auto cpl_ids = c.strs("//mca:MCASubDescriptors//r1:InstanceID");
   REQUIRE(std::set<std::string>(cpl_ids.begin(), cpl_ids.end()) == mxf_ids);
 
+  // Both documents are signed (ST 429-7 6.13, ST 429-8) and verify.
+  for (const std::string* doc : {&cpl, &pkl}) {
+    const sec::SignatureReport sr = sec::verify_document_signature(*doc);
+    for (const auto& f : sr.findings) UNSCOPED_INFO(f.rule << ": " << f.message);
+    REQUIRE(sr.is_signed);
+    REQUIRE(sr.findings.empty());
+    REQUIRE(sr.chain.size() == 3);
+  }
+
   Xml p(pkl);
   REQUIRE(p.str("/p:PackingList/p:AnnotationText") == e.title);  // RDD 52 9.1
   REQUIRE(p.count("//p:Asset") == 7);                               // CPL + 6 MXF
@@ -836,4 +871,146 @@ TEST_CASE("end to end: write_dcp refuses track files that do not match", "[packa
   int cpls = 0;
   for (const auto& f : fs::directory_iterator(e.dir)) cpls += f.path().filename().string().rfind("CPL_", 0) == 0;
   REQUIRE(cpls == 1);
+}
+
+// --- verifier ------------------------------------------------------------------
+
+namespace {
+
+verify::Options verify_options() {
+  verify::Options o;
+  o.schema_dir = kSchemas;
+  return o;
+}
+
+void show(const verify::Report& r) {
+  for (const auto& f : r.findings) UNSCOPED_INFO(level_name(f.level) << " " << f.rule << ": " << f.message << " [" << f.location << "]");
+}
+
+fs::path copy_of_e2e(const std::string& name) {
+  const fs::path d = kOut / name;
+  fs::remove_all(d);
+  fs::copy(e2e().dir, d, fs::copy_options::recursive);
+  return d;
+}
+
+void edit_file(const fs::path& p, const std::function<void(std::string&)>& fn) {
+  std::string s = read_text(p);
+  fn(s);
+  std::ofstream out(p, std::ios::binary | std::ios::trunc);
+  out << s;
+}
+
+}  // namespace
+
+TEST_CASE("verifier: the end-to-end DCP passes", "[verify][e2e]") {
+  const verify::Report r = verify::verify_dcp(e2e().dir, verify_options());
+  show(r);
+  REQUIRE(r.ok());
+  if (have_schemas()) REQUIRE(r.count(Level::Warning) == 0);
+  REQUIRE(r.cpls.size() == 1);
+  REQUIRE(r.cpls[0].is_signed);
+  REQUIRE_FALSE(r.cpls[0].encrypted);
+  REQUIRE(r.cpls[0].reels == 2);
+  REQUIRE(r.cpls[0].duration == 192);
+  REQUIRE(r.cpls[0].width == 1998);
+  const std::string json = verify::to_json(r);
+  REQUIRE(json.find("\"ok\": true") != std::string::npos);
+  REQUIRE(json.find("\"signed\": true") != std::string::npos);
+  const std::string html = verify::to_html(r);
+  REQUIRE(html.rfind("<!DOCTYPE html>", 0) == 0);
+  REQUIRE(html.find("No errors") != std::string::npos);
+}
+
+TEST_CASE("verifier: damaged packages are reported", "[verify][e2e]") {
+  const E2E& e = e2e();
+  const auto rel = [&](const fs::path& p) { return fs::relative(p, e.dir); };
+
+  SECTION("a changed byte in a track file") {
+    const fs::path d = copy_of_e2e("verify_hash");
+    const fs::path pic = d / rel(e.reels[0].picture.path);
+    edit_file(pic, [](std::string& s) { s[s.size() / 2] = static_cast<char>(s[s.size() / 2] ^ 0x5A); });
+    const auto r = verify::verify_dcp(d, verify_options());
+    show(r);
+    REQUIRE(has_rule(r.findings, "PKL-HASH"));
+    REQUIRE(has_rule(r.findings, "CPL-HASH-FILE"));
+    REQUIRE_FALSE(r.ok());
+  }
+  SECTION("a missing track file") {
+    const fs::path d = copy_of_e2e("verify_missing");
+    fs::remove(d / rel(e.reels[1].subtitle->path));
+    const auto r = verify::verify_dcp(d, verify_options());
+    show(r);
+    REQUIRE(has_rule(r.findings, "AM-MISSING"));
+    REQUIRE(has_rule(r.findings, "CPL-ASSET-MISSING"));
+  }
+  SECTION("the CPL edited after signing") {
+    const fs::path d = copy_of_e2e("verify_cpl_edit");
+    edit_file(d / e.result.cpl_path.filename(), [](std::string& s) {
+      const auto at = s.find("<ContentTitleText>BETTERLIFE");
+      REQUIRE(at != std::string::npos);
+      s[at + std::string("<ContentTitleText>BETTERLIF").size()] = 'F';  // same length: ASSETMAP Length still matches
+    });
+    const auto r = verify::verify_dcp(d, verify_options());
+    show(r);
+    REQUIRE(has_rule(r.findings, "SIG-DIGEST"));      // signature no longer matches
+    REQUIRE(has_rule(r.findings, "PKL-HASH"));        // PKL hash of the CPL
+    REQUIRE(has_rule(r.findings, "PKL-ANNOTATION"));  // RDD 52 9.1
+    REQUIRE_FALSE(has_rule(r.findings, "AM-LENGTH"));
+  }
+  SECTION("a wrong ASSETMAP length and a stray file") {
+    const fs::path d = copy_of_e2e("verify_am");
+    const std::string size = std::to_string(fs::file_size(e.result.cpl_path));
+    edit_file(d / "ASSETMAP.xml", [&](std::string& s) {
+      const auto at = s.find("<Length>" + size + "</Length>");
+      REQUIRE(at != std::string::npos);
+      s.replace(at, size.size() + 8, "<Length>" + std::to_string(std::stoll(size) + 1));
+    });
+    { std::ofstream(d / "notes.txt") << "x"; }
+    const auto r = verify::verify_dcp(d, verify_options());
+    show(r);
+    REQUIRE(has_rule(r.findings, "AM-LENGTH"));
+    REQUIRE(has_rule(r.findings, "DCP-EXTRA-FILE"));
+  }
+  SECTION("an Interop ASSETMAP name") {
+    const fs::path d = copy_of_e2e("verify_interop");
+    fs::rename(d / "ASSETMAP.xml", d / "ASSETMAP");
+    const auto r = verify::verify_dcp(d, verify_options());
+    REQUIRE(has_rule(r.findings, "DCP-INTEROP"));
+    REQUIRE_FALSE(r.ok());
+  }
+}
+
+TEST_CASE("verifier: unsigned package with sound in an unused channel", "[verify][e2e]") {
+  const E2E& e = e2e();
+  const fs::path d = kOut / "verify_unsigned";
+  fs::remove_all(d);
+  fs::create_directories(d);
+  std::vector<ReelTracks> reels = e.reels;
+  for (auto& rt : reels) {
+    for (TrackFile* t : {&rt.picture, &*rt.subtitle}) {
+      const fs::path to = d / t->path.filename();
+      fs::copy_file(t->path, to);
+      t->path = to;
+    }
+    // Configuration 4 sound with one non-zero sample in channel 16 (RDD 52 10.3.1: must be silent).
+    SoundMxfWriter w(d / "tmp_pcm.mxf", Rational(24, 1), map_51_hi_vi(), "en");
+    std::vector<audio::Stream> streams{tone_stream(8, rt.picture.duration * 2000)};
+    audio::render_sound_track(streams, map_51_hi_vi(), Rational(24, 1), rt.picture.duration,
+                              [&](std::int64_t i, std::span<const std::uint8_t> p) {
+                                std::vector<std::uint8_t> v(p.begin(), p.end());
+                                if (i == 3) v[15 * 3 + 2] = 0x01;  // sample 0, channel 16, most significant byte
+                                w.write(v);
+                              });
+    rt.sound = place(w.finalize(), d, "pcm");
+  }
+  write_dcp(d, e.info, reels, nullptr);
+  const auto r = verify::verify_dcp(d, verify_options());
+  show(r);
+  REQUIRE(has_rule(r.findings, "SIG-MISSING"));
+  REQUIRE(has_rule(r.findings, "SND-SILENCE"));
+  REQUIRE_FALSE(r.cpls.at(0).is_signed);
+  for (const auto& f : r.findings) {
+    if (f.rule == "SIG-MISSING") REQUIRE(f.level == Level::Warning);  // nothing is encrypted
+  }
 }

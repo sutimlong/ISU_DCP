@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -125,6 +126,8 @@ struct MxfInfo {
   enum class Kind { Picture, Sound, TimedText, Other };
   Kind kind = Kind::Other;
   bool smpte_labels = false;
+  bool encrypted = false;           // ST 429-6 encrypted essence
+  bool hmac = false;                // ST 429-6 per-frame HMAC (RDD 52 10.1)
   UUID asset_id;
   Rational edit_rate;
   std::int64_t duration = 0;        // ContainerDuration
@@ -148,5 +151,18 @@ MxfInfo read_mxf(const std::filesystem::path& path);
 
 // The ST 428-7 document stored in a Timed Text MXF.
 std::string read_timed_text_xml(const std::filesystem::path& path);
+
+// Fonts and PNGs of a Timed Text MXF, in descriptor order.
+std::vector<TimedTextResource> read_timed_text_resources(const std::filesystem::path& path);
+
+// Calls `fn(frame, codestream)` for frames 0, step, 2*step, ... of a picture
+// track file (unencrypted). Stops early when fn returns false.
+using FrameVisitor = std::function<bool(std::int64_t, std::span<const std::uint8_t>)>;
+void read_picture_frames(const std::filesystem::path& path, std::int64_t step, const FrameVisitor& fn);
+
+// Calls `fn(edit_unit, pcm)` for every edit unit of a sound track file
+// (interleaved little-endian samples, channel count and bit depth as in
+// MxfInfo). Stops early when fn returns false.
+void read_sound_edit_units(const std::filesystem::path& path, const FrameVisitor& fn);
 
 }  // namespace dcp::pkg

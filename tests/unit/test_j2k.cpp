@@ -88,6 +88,8 @@ TEST_CASE("2K flat frame meets every DCI codestream rule", "[j2k]") {
   REQUIRE(c.tlm_count >= 1);
   REQUIRE(c.tile_parts.size() == 3);
   REQUIRE(c.transform == 0);  // 9/7 irreversible
+  REQUIRE(c.mct == 1);        // ICT, as DCP verifiers expect
+  REQUIRE_FALSE(dcp::has_rule(frame.report.findings, "J2K-MCT"));
   REQUIRE(frame.data.size() <= target_frame_bytes(150, 24));
 }
 
@@ -192,6 +194,14 @@ TEST_CASE("checker catches each violation", "[j2k][checker]") {
     d[cod + 10] = 4;  // 64 wide
     expect_rule(d, check_2k(), "J2K-CODEBLOCK");
   }
+  SECTION("multiple component transform 0 is an interoperability warning") {
+    auto d = good;
+    const auto cod = find_marker(d, 0xFF52);
+    d[cod + 8] = 0;  // SGcod MCT
+    const auto r = check_codestream(d, check_2k());
+    REQUIRE(dcp::has_rule(r.findings, "J2K-MCT"));
+    REQUIRE(r.ok());  // a warning, not an error
+  }
   SECTION("guard bits") {
     auto d = good;
     const auto qcd = find_marker(d, 0xFF5C);
@@ -227,11 +237,13 @@ TEST_CASE("checker enforces byte limits per frame rate", "[j2k][checker]") {
   REQUIRE(check_codestream(big, check_2k(24)).ok());
   REQUIRE(dcp::has_rule(check_codestream(big, check_2k(48)).findings, "J2K-FRAME-BYTES"));
 
-  // Noise only in X: that component takes most of the budget, exceeding the
-  // 48 fps per-component limit while each 24 fps limit still holds.
+  // The same noise in X, Y and Z: after the ICT it is all in component 0
+  // (the two difference components are flat), which takes most of the
+  // budget, exceeding the 48 fps per-component limit while each 24 fps
+  // limit still holds.
   auto img = noise_image(1998, 1080, 9);
-  std::fill(img.y.begin(), img.y.end(), std::uint16_t{2000});
-  std::fill(img.z.begin(), img.z.end(), std::uint16_t{2000});
+  img.y = img.x;
+  img.z = img.x;
   const auto lopsided = encoder().encode(img, p);
   REQUIRE(lopsided.report.ok());
   REQUIRE(lopsided.report.component_bytes[0] > byte_limits(48).component);

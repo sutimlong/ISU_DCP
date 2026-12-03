@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dcpmaker-project.schema.json",
+  "title": "dcpmaker project file",
+  "description": "Written by `dcpmaker new` and `dcpmaker add`, read by `encode` and `package`. Paths are relative to the project file's folder. Unknown keys are rejected.",
+  "type": "object",
+  "required": ["format", "version", "title"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "dcpmaker-project" },
+    "version": { "const": 1 },
+    "title": { "type": "string", "minLength": 1, "description": "CPL ContentTitle's full text (FullContentTitleText, ST 429-16)." },
+    "content_title": { "type": "string", "description": "CPL ContentTitleText; empty or absent = generated ISDCF name." },
+    "kind": {
+      "enum": ["feature", "trailer", "test", "teaser", "rating", "advertisement", "short", "transitional", "psa", "policy", "clip", "promo", "stereocard"],
+      "default": "feature",
+      "description": "ContentKind (ST 429-7 6.6, ST 429-16)."
+    },
+    "container": { "enum": ["2k-flat", "2k-scope", "4k-flat", "4k-scope"], "default": "2k-flat" },
+    "fit": { "enum": ["fit", "fill"], "default": "fit", "description": "fit = letter/pillar box, fill = crop." },
+    "frame_rate": { "type": ["integer", "null"], "minimum": 1, "description": "DCP edit rate; null = from the source." },
+    "color": { "enum": ["rec709", "p3-d65", "p3-dci", "xyz"], "default": "rec709", "description": "Colour of the source." },
+    "target_mbps": { "type": "integer", "minimum": 1, "maximum": 250, "default": 150 },
+    "issuer": { "type": "string", "default": "dcpmaker" },
+    "sound_language": { "type": "string", "description": "RFC 5646 tag (MainSound Language, MCA RFC5646SpokenLanguage)." },
+    "release_territory": { "type": ["string", "null"], "description": "ISO 3166-1 alpha-2 or UN M49 (ST 429-16 ReleaseTerritory)." },
+    "isdcf": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ISDCF Digital Cinema Naming Convention fields for the generated ContentTitleText.",
+      "properties": {
+        "title": { "type": "string", "description": "FilmTitle; empty = from title." },
+        "content_type": { "type": "string", "description": "Empty = from kind." },
+        "version": { "type": "integer", "minimum": 1, "default": 1 },
+        "audio_language": { "type": "string", "description": "Empty = from sound_language." },
+        "subtitle_language": { "type": "string", "description": "Empty = from the subtitle, XX without one." },
+        "territory": { "type": "string", "default": "INT" },
+        "rating": { "type": "string" },
+        "studio": { "type": "string" },
+        "facility": { "type": "string" }
+      }
+    },
+    "video": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": { "path": { "type": "string", "minLength": 1, "description": "Movie file (FFmpeg)." } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sequence", "frame_rate"],
+          "properties": {
+            "sequence": { "type": "string", "minLength": 1, "description": "printf pattern, e.g. frames/f_%06d.tif" },
+            "frame_rate": { "$ref": "#/$defs/rational" },
+            "start_number": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        }
+      ]
+    },
+    "audio": {
+      "type": "array",
+      "description": "[0] is the main programme.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "stream": { "type": "integer", "minimum": 0, "description": "FFmpeg stream index; absent = best." },
+          "map": {
+            "type": "array",
+            "description": "One target per source channel; absent = automatic from the channel layout.",
+            "items": { "enum": ["L", "R", "C", "LFE", "Ls", "Rs", "Lss", "Rss", "Lrs", "Rrs", "HI", "VIN", "-"] }
+          }
+        }
+      }
+    },
+    "subtitles": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "language", "font"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": ".srt, UTF-8 or UTF-16" },
+          "language": { "type": "string", "minLength": 1, "description": "RFC 5646 tag, e.g. zh-Hant." },
+          "font": { "type": "string", "minLength": 1, "description": "TrueType font with every character used." },
+          "offset_frames": { "type": "integer", "default": 0 },
+          "size": { "type": "integer", "minimum": 1, "default": 42, "description": "Points (ST 428-7)." },
+          "vposition": { "type": "number", "minimum": 0, "maximum": 100, "default": 8.0, "description": "% from the bottom." }
+        }
+      }
+    },
+    "reel_seconds": { "type": "number", "minimum": 0, "default": 0, "description": "0 = one reel." },
+    "max_frames": { "type": "integer", "minimum": 1, "description": "Stop after this many frames (tests, previews)." },
+    "markers": {
+      "type": "object",
+      "description": "0-based composition frame of each marker (ST 429-7 8.3 MainMarkers), e.g. FFEC, FFMC. FFOC and LFOC are added by package.",
+      "propertyNames": { "enum": ["FFOC", "LFOC", "FFTC", "LFTC", "FFOI", "LFOI", "FFEC", "LFEC", "FFOB", "LFOB", "FFMC", "LFMC"], "description": "ST 429-7:2006 Table 4" },
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "output": { "type": "string", "description": "DCP folder; empty = dcp/<content title>." }
+  },
+  "$defs": {
+    "rational": {
+      "type": "array",
+      "prefixItems": [{ "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 }],
+      "minItems": 2,
+      "maxItems": 2
+    }
+  }
+}

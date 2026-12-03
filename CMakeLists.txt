@@ -29,6 +29,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
 dcp_check_ffmpeg_license(PkgConfig::FFMPEG)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz harfbuzz-subset)  # MIT
 find_package(LibXml2 REQUIRED)                                                  # MIT
+find_package(nlohmann_json 3 REQUIRED)                                          # MIT
 
 # --- Library ------------------------------------------------------------------
 add_library(dcpcore
@@ -83,6 +84,14 @@ add_library(dcpsub
 add_library(dcp::sub ALIAS dcpsub)
 target_link_libraries(dcpsub PUBLIC dcp::core PRIVATE PkgConfig::HARFBUZZ LibXml2::LibXml2)
 
+# Security layer: ST 430-2 certificates, keystore, ST 429-7 XML-DSig.
+add_library(dcpsec
+  src/security/certificate.cpp
+  src/security/signature.cpp
+)
+add_library(dcp::sec ALIAS dcpsec)
+target_link_libraries(dcpsec PUBLIC dcp::core PRIVATE LibXml2::LibXml2)
+
 # Packaging layer: MXF track files (asdcplib), CPL/PKL/ASSETMAP/VOLINDEX,
 # ISDCF naming and DCP assembly.
 add_library(dcppkg
@@ -93,9 +102,27 @@ add_library(dcppkg
   src/package/assemble.cpp
 )
 add_library(dcp::pkg ALIAS dcppkg)
-target_link_libraries(dcppkg PUBLIC dcp::core dcp::sub PRIVATE asdcp::asdcp)
+target_link_libraries(dcppkg PUBLIC dcp::core dcp::sub dcp::sec PRIVATE asdcp::asdcp)
 
-foreach(t dcpcore dcpinput dcpj2k dcpsub dcppkg)
+# Verifier: SMPTE + RDD 52 (Bv2.1) rules on a DCP folder, JSON/HTML reports.
+add_library(dcpverify
+  src/verify/verifier.cpp
+  src/verify/report.cpp
+)
+add_library(dcp::verify ALIAS dcpverify)
+target_link_libraries(dcpverify PUBLIC dcp::pkg PRIVATE LibXml2::LibXml2 nlohmann_json::nlohmann_json)
+target_compile_definitions(dcpverify PRIVATE DCP_VERSION="${PROJECT_VERSION}")
+
+# Command-line tool.
+add_executable(dcpmaker
+  src/cli/main.cpp
+  src/cli/project.cpp
+  src/cli/encode.cpp
+)
+target_link_libraries(dcpmaker PRIVATE dcp::verify dcp::input dcp::j2k nlohmann_json::nlohmann_json)
+target_compile_definitions(dcpmaker PRIVATE DCP_VERSION="${PROJECT_VERSION}" DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+foreach(t dcpcore dcpinput dcpj2k dcpsub dcpsec dcppkg dcpverify dcpmaker)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
   else()

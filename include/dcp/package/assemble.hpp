@@ -8,6 +8,7 @@
 #include "dcp/core/finding.hpp"
 #include "dcp/package/documents.hpp"
 #include "dcp/package/mxf.hpp"
+#include "dcp/security/certificate.hpp"
 
 // Assembles a DCP folder from track files that are already written into it:
 // hashes the MXFs, writes CPL_<uuid>.xml, PKL_<uuid>.xml, ASSETMAP.xml and
@@ -58,8 +59,13 @@ struct DcpResult {
 };
 
 // Throws dcp::Error if a track file is missing, outside `dir`, does not
-// match its TrackFile, or the composition breaks a rule check_cpl() reports
-// as an error. Nothing is written in that case.
-DcpResult write_dcp(const std::filesystem::path& dir, const PackageInfo& info, const std::vector<ReelTracks>& reels);
+// match its TrackFile, the composition breaks a rule check_cpl() reports
+// as an error, or the signer's chain fails ST 430-2 validation at the
+// IssueDate. Nothing is written in that case.
+//
+// With a signer the CPL and PKL carry Signer + ds:Signature (ST 429-7 6.12,
+// 6.13); the PKL lists the signed CPL's hash and size.
+DcpResult write_dcp(const std::filesystem::path& dir, const PackageInfo& info, const std::vector<ReelTracks>& reels,
+                    const sec::SigningIdentity* signer = nullptr);
 
 }  // namespace dcp::pkg

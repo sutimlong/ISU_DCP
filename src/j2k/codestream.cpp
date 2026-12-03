@@ -204,6 +204,14 @@ CodestreamReport check_codestream(std::span<const std::uint8_t> data, const Chec
     err("J2K-CODEBLOCK", "code-block is " + std::to_string(c.code_block_width) + "x" +
                              std::to_string(c.code_block_height) + ", must be 32x32");
   }
+  if (c.mct != 1) {
+    // Not an ISO/IEC 15444-1 Table A.46 requirement (any transform is allowed
+    // for Rsiz 3/4); DCI DCSS section 4.4 is the place to confirm. libdcp's
+    // verifier rejects it, so it is an interoperability warning here.
+    f.push_back({"J2K-MCT", Level::Warning,
+                 "multiple component transform is " + std::to_string(c.mct) + "; DCP encoders use 1 (ICT), "
+                 "and some verifiers (libdcp) reject anything else"});
+  }
   if (c.code_block_style != 0) err("J2K-CODEBLOCK-STYLE", "code-block style must be 0, found " + std::to_string(c.code_block_style));
   // QCD.
   const int want_guard = k4 ? 2 : 1;

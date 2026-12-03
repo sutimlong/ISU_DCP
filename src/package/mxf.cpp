@@ -324,6 +324,8 @@ MxfInfo read_mxf(const std::filesystem::path& path) {
   auto common = [&](const ASDCP::WriterInfo& w) {
     info.asset_id = uuid_of(w.AssetUUID);
     info.smpte_labels = w.LabelSetType == ASDCP::LS_MXF_SMPTE;
+    info.encrypted = w.EncryptedEssence;
+    info.hmac = w.UsesHMAC;
   };
   switch (type) {
     case ASDCP::ESS_JPEG_2000: {
@@ -387,6 +389,71 @@ std::string read_timed_text_xml(const std::filesystem::path& path) {
   std::string xml;
   check(r.ReadTimedTextResource(xml), "read timed text document");
   return xml;
+}
+
+std::vector<TimedTextResource> read_timed_text_resources(const std::filesystem::path& path) {
+  Kumu::FileReaderFactory factory;
+  ASDCP::TimedText::MXFReader r(factory);
+  check(r.OpenRead(path.string()), "open " + path.string());
+  ASDCP::TimedText::TimedTextDescriptor d;
+  check(r.FillTimedTextDescriptor(d), "timed text descriptor");
+  std::vector<TimedTextResource> out;
+  ASDCP::TimedText::FrameBuffer buf;
+  for (const auto& rd : d.ResourceList) {
+    ui32_t capacity = 1u << 20;
+    for (;;) {
+      check(buf.Capacity(capacity), "buffer");
+      const ASDCP::Result_t res = r.ReadAncillaryResource(rd.ResourceID, buf);
+      if (res == ASDCP::RESULT_SMALLBUF && capacity < (1u << 30)) {
+        capacity *= 4;
+        continue;
+      }
+      check(res, "read timed text resource");
+      break;
+    }
+    TimedTextResource t;
+    t.id = uuid_of(rd.ResourceID);
+    t.data.assign(buf.RoData(), buf.RoData() + buf.Size());
+    t.is_font = rd.Type == ASDCP::TimedText::MT_OPENTYPE;
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+
+void read_picture_frames(const std::filesystem::path& path, std::int64_t step, const FrameVisitor& fn) {
+  if (step < 1) step = 1;
+  Kumu::FileReaderFactory factory;
+  ASDCP::JP2K::MXFReader r(factory);
+  check(r.OpenRead(path.string()), "open " + path.string());
+  ASDCP::JP2K::PictureDescriptor d;
+  check(r.FillPictureDescriptor(d), "picture descriptor");
+  ASDCP::JP2K::FrameBuffer buf;
+  ui32_t capacity = 4u << 20;  // 2K/4K DCI frames are well under this (250 Mb/s at 24 fps is 1.3 MB)
+  check(buf.Capacity(capacity), "buffer");
+  for (std::int64_t f = 0; f < static_cast<std::int64_t>(d.ContainerDuration); f += step) {
+    ASDCP::Result_t res = r.ReadFrame(static_cast<ui32_t>(f), buf);
+    while (res == ASDCP::RESULT_SMALLBUF && capacity < (1u << 28)) {
+      capacity *= 4;
+      check(buf.Capacity(capacity), "buffer");
+      res = r.ReadFrame(static_cast<ui32_t>(f), buf);
+    }
+    check(res, path.filename().string() + ": read frame " + std::to_string(f));
+    if (!fn(f, std::span<const std::uint8_t>(buf.RoData(), buf.Size()))) break;
+  }
+}
+
+void read_sound_edit_units(const std::filesystem::path& path, const FrameVisitor& fn) {
+  Kumu::FileReaderFactory factory;
+  ASDCP::PCM::MXFReader r(factory);
+  check(r.OpenRead(path.string()), "open " + path.string());
+  ASDCP::PCM::AudioDescriptor d;
+  check(r.FillAudioDescriptor(d), "audio descriptor");
+  ASDCP::PCM::FrameBuffer buf;
+  check(buf.Capacity(ASDCP::PCM::CalcFrameBufferSize(d)), "buffer");
+  for (std::int64_t f = 0; f < static_cast<std::int64_t>(d.ContainerDuration); ++f) {
+    check(r.ReadFrame(static_cast<ui32_t>(f), buf), path.filename().string() + ": read edit unit " + std::to_string(f));
+    if (!fn(f, std::span<const std::uint8_t>(buf.RoData(), buf.Size()))) break;
+  }
 }
 
 }  // namespace dcp::pkg
