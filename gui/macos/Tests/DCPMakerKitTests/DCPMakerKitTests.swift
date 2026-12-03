@@ -211,9 +211,22 @@ final class LogicTests: XCTestCase {
     XCTAssertFalse(Readiness.looksLikeLanguageTag("中文"))
   }
 
-  /// APFS is case-insensitive: Contents/MacOS/dcpmaker *is* the app's own
-  /// DCPMaker executable, so the CLI lives in Contents/Helpers and the app
-  /// must never pick itself as the CLI.
+  /// The app is called ISU DCP: in its windows (AppInfo.name) and as a bundle
+  /// (NAME in build_app.sh: file name, CFBundleName, executable). The command
+  /// line tool keeps its own name, dcpmaker.
+  func testAppNameIsTheSameInTheAppAndTheBundle() throws {
+    XCTAssertEqual(AppInfo.name, "ISU DCP")
+    let script = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().appendingPathComponent("../../build_app.sh").standardizedFileURL
+    let text = try String(contentsOf: script, encoding: .utf8)
+    XCTAssertTrue(text.contains("NAME=\"\(AppInfo.name)\"\n"), "build_app.sh names the bundle differently")
+    // Nothing in the bundle is still called by the old name.
+    XCTAssertFalse(text.contains("<string>DCPMaker"), "old name left in Info.plist")
+  }
+
+  /// APFS is case-insensitive: a Contents/MacOS/dcpmaker would *be* an app
+  /// executable called DCPMaker (the name of the Swift product), so the CLI
+  /// lives in Contents/Helpers and the app must never pick itself as the CLI.
   func testLocateUsesHelpersAndNeverTheAppItself() throws {
     let fm = FileManager.default
     let app = fm.temporaryDirectory.appendingPathComponent("Fake-\(UUID().uuidString).app")

@@ -1,4 +1,4 @@
-// Draws the DCPMaker app icon with Core Graphics (no SF Symbols: Apple's
+// Draws the ISU DCP app icon with Core Graphics (no SF Symbols: Apple's
 // licence does not allow them in app icons) and writes an .iconset folder.
 // Usage: swift make_icon.swift <out.iconset>
 import AppKit

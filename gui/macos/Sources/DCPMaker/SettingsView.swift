@@ -2,7 +2,7 @@ import AppKit
 import DCPMakerKit
 import SwiftUI
 
-/// DCPMaker › 設定… (⌘,)
+/// ISU DCP › 設定… (⌘,)
 struct SettingsView: View {
   enum Tab: Hashable { case general, signing, verify }
   @State private var tab: Tab = .general
@@ -231,7 +231,7 @@ struct SigningSettings: View {
     guard let folder = ProjectFiles.chooseFolder(title: "選擇備份位置") else { return }
     guard let pass = passphraseIfNeeded() else { return }
     let stamp = Date().formatted(.iso8601.year().month().day())
-    let target = folder.appendingPathComponent("DCPMaker 憑證備份 \(stamp)")
+    let target = folder.appendingPathComponent("\(AppInfo.name) 憑證備份 \(stamp)")
     run(["cert", "backup", target.path, "--keystore", keystore.path], passphrase: pass) {
       ProjectFiles.reveal(target)
       return "已備份到「\(target.lastPathComponent)」。"

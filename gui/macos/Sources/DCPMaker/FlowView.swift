@@ -86,7 +86,7 @@ struct ProjectFlowView: View {
       Button("重新製作") { startBuild() }
       Button("取消", role: .cancel) {}
     } message: {
-      Text("輸出資料夾中先前由 DCPMaker 產生的檔案會被取代，其他檔案不會動到。")
+      Text("輸出資料夾中先前由 \(AppInfo.name) 產生的檔案會被取代，其他檔案不會動到。")
     }
     .sheet(item: Binding(get: { store.passphraseRequest }, set: { if $0 == nil { store.answerPassphrase(nil) } })) { r in
       PassphraseSheet(creating: r.creating, keystore: r.keystore) { store.answerPassphrase($0) }

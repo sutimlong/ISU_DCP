@@ -10,7 +10,7 @@ struct DCPMakerApp: App {
   var body: some Scene {
     // One window for everything: the start screen, the steps of a project
     // and the check of a DCP folder all happen in it.
-    Window("DCPMaker", id: "main") {
+    Window(AppInfo.name, id: "main") {
       RootView()
     }
     .defaultSize(width: 1180, height: 800)

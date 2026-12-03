@@ -1,5 +1,5 @@
 // swift-tools-version: 6.0
-// DCPMaker for macOS: a SwiftUI front end that drives the dcpmaker command
+// ISU DCP for macOS (Swift product "DCPMaker"): a SwiftUI front end that drives the dcpmaker command
 // line tool. Build the .app with gui/macos/build_app.sh.
 import PackageDescription
 

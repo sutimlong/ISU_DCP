@@ -15,8 +15,9 @@ public struct CLI: Sendable {
   /// the usual Homebrew folders.
   ///
   /// The CLI is not in Contents/MacOS: on a case-insensitive volume
-  /// "dcpmaker" there names the app's own "DCPMaker" executable. For the same
-  /// reason a candidate that is the app itself is skipped.
+  /// "dcpmaker" there would name an app executable called "DCPMaker" (the
+  /// Swift product, and the bundle's executable before it was renamed). For
+  /// the same reason a candidate that is the app itself is skipped.
   public static func locate(override: String? = nil, bundleURL: URL? = Bundle.main.bundleURL,
                             ownExecutable: URL? = Bundle.main.executableURL,
                             environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {

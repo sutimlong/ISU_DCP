@@ -21,7 +21,7 @@ struct StartView: View {
       recentList
         .frame(width: 320)
     }
-    .navigationTitle("DCPMaker")
+    .navigationTitle(AppInfo.name)
     .dropDestination(for: URL.self) { urls, _ in
       guard let url = urls.first else { return false }
       AppRouter.shared.open(url)
@@ -39,7 +39,7 @@ struct StartView: View {
         .resizable()
         .frame(width: 128, height: 128)
         .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
-      Text("DCPMaker").font(.system(size: 34, weight: .bold)).padding(.top, 6)
+      Text(AppInfo.name).font(.system(size: 34, weight: .bold)).padding(.top, 6)
       Text(versionLine).font(.callout).foregroundStyle(.secondary).padding(.top, 2)
 
       VStack(spacing: 6) {

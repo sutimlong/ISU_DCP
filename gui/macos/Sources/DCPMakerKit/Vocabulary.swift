@@ -1,5 +1,13 @@
 import Foundation
 
+/// What the app is called, wherever it names itself. The bundle carries the
+/// same name (NAME in build_app.sh; a test keeps the two together). The
+/// command line tool, the project file extension and the identifiers stay
+/// "dcpmaker".
+public enum AppInfo {
+  public static let name = "ISU DCP"
+}
+
 /// The values the project file accepts, with their names in the app.
 /// Each list mirrors a C++ parser (see the comments) and the project schema.
 public enum Vocabulary {

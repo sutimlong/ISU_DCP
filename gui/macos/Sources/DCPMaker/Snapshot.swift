@@ -2,7 +2,7 @@ import AppKit
 import DCPMakerKit
 import SwiftUI
 
-/// `DCPMaker --snapshot <dir> [--project <file>]`: draws every screen into
+/// `--snapshot <dir> [--project <file>]`: draws every screen into
 /// PNG files, in light and dark, without showing a window on screen. Used to
 /// check the interface where nobody can look at it.
 @MainActor
@@ -99,7 +99,7 @@ enum Snapshot {
   }
 }
 
-/// `DCPMaker --build-check <project>`: runs 製作 DCP exactly as the button
+/// `--build-check <project>`: runs 製作 DCP exactly as the button
 /// does (encode with progress, package and sign, verify) without a window,
 /// prints every step and exits 0 when all of them finished.
 @MainActor
@@ -141,7 +141,7 @@ enum BuildCheck {
   }
 }
 
-/// `DCPMaker --preview-check <file> [--stills]`: loads the preview of a movie
+/// `--preview-check <file> [--stills]`: loads the preview of a movie
 /// (or, with a % pattern, an image sequence) the way the 影像 step does,
 /// seeks, plays and steps without a window, and exits 0 when the frame
 /// counter did what was asked. `--stills` skips the system player.

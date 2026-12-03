@@ -26,7 +26,7 @@ public enum Keychain {
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
       kSecAttrAccount as String: keystore.standardizedFileURL.path,
-      kSecAttrLabel as String: "DCPMaker 簽章金鑰庫密語",
+      kSecAttrLabel as String: "\(AppInfo.name) 簽章金鑰庫密語",
       kSecValueData as String: Data(passphrase.utf8),
     ]
     return SecItemAdd(q as CFDictionary, nil) == errSecSuccess

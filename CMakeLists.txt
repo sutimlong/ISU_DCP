@@ -125,13 +125,13 @@ target_link_libraries(dcpmaker PRIVATE dcp::verify dcp::input dcp::j2k nlohmann_
 target_compile_definitions(dcpmaker PRIVATE DCP_VERSION="${PROJECT_VERSION}" DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # macOS front end (gui/macos): `cmake --build --preset dev --target dcpmaker_app`
-# makes build/dev/DCPMaker.app around this dcpmaker.
+# makes "build/dev/ISU DCP.app" around this dcpmaker.
 if(APPLE)
   add_custom_target(dcpmaker_app
     COMMAND ${PROJECT_SOURCE_DIR}/gui/macos/build_app.sh ${CMAKE_BINARY_DIR}
     DEPENDS dcpmaker
     USES_TERMINAL
-    COMMENT "Building DCPMaker.app")
+    COMMENT "Building ISU DCP.app")
 endif()
 
 foreach(t dcpcore dcpinput dcpj2k dcpsub dcpsec dcppkg dcpverify dcpmaker)
