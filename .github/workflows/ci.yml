@@ -23,11 +23,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config ffmpeg \
-            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \\
-            libopenjp2-7-dev
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+            libopenjp2-7-dev libharfbuzz-dev libxml2-dev python3-fonttools
       - name: Install Ninja and FFmpeg (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja pkg-config ffmpeg openjpeg
+        run: |
+          brew install ninja pkg-config ffmpeg openjpeg harfbuzz
+          python3 -m pip install --break-system-packages fonttools
+      - name: Fetch XML schemas (pinned, SHA-256 checked)
+        run: python3 -I tools/fetch_schemas.py
       - name: Configure
         run: cmake --preset vcpkg
       - name: Build

@@ -26,6 +26,8 @@ pkg_check_modules(OPENJPEG REQUIRED IMPORTED_TARGET libopenjp2>=2.5.0)  # BSD-2;
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
   libavformat libavcodec libavutil libswscale libswresample)
 dcp_check_ffmpeg_license(PkgConfig::FFMPEG)
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz harfbuzz-subset)  # MIT
+find_package(LibXml2 REQUIRED)                                                  # MIT
 
 # --- Library ------------------------------------------------------------------
 add_library(dcpcore
@@ -68,7 +70,19 @@ add_library(dcpj2k src/j2k/openjpeg_encoder.cpp)
 add_library(dcp::j2k ALIAS dcpj2k)
 target_link_libraries(dcpj2k PUBLIC dcp::core PRIVATE PkgConfig::OPENJPEG)
 
-foreach(t dcpcore dcpinput dcpj2k)
+# Subtitle layer: SRT -> ST 428-7, font checks/subsetting, XML schema validation.
+add_library(dcpsub
+  src/subtitle/text.cpp
+  src/subtitle/srt.cpp
+  src/subtitle/validate.cpp
+  src/subtitle/font.cpp
+  src/subtitle/dcst.cpp
+  src/xml/schema.cpp
+)
+add_library(dcp::sub ALIAS dcpsub)
+target_link_libraries(dcpsub PUBLIC dcp::core PRIVATE PkgConfig::HARFBUZZ LibXml2::LibXml2)
+
+foreach(t dcpcore dcpinput dcpj2k dcpsub)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
   else()

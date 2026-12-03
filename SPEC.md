@@ -219,3 +219,6 @@
 - 單一幀超過位元組上限就可能讓伺服器報錯
 - 連結 libdcp / DCP-o-matic 則整個軟體必須 GPL
 - Homebrew 的 ffmpeg 以 `--enable-gpl` 編譯，只能用於開發，發行版須自編 LGPL FFmpeg
+- ST 428-7 2010 XSD 的 Font@Effect 預設為 shadow，但正文 6.4.3 說是 none（衝突時以正文為準）→ Effect 一律明寫
+- 空白 Timed Text 現依 SMPTE RP 428-22（取代 ISDCF Doc 16）；有廠商（Deluxe）拒收空 Text，且字型須含 .notdef / U+0000 / U+000D / U+0020
+- 字幕與字型容量上限的「MB」取 10^6 位元組（較嚴格的解讀）

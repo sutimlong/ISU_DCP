@@ -5,3 +5,4 @@ compile_commands.json
 *.mxf
 __pycache__/
 .DS_Store
+schemas/

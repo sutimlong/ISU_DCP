@@ -37,3 +37,17 @@ catch_discover_tests(dcp_input_tests PROPERTIES FIXTURES_REQUIRED test_media)
 add_executable(dcp_j2k_tests unit/test_j2k.cpp)
 target_link_libraries(dcp_j2k_tests PRIVATE dcp::j2k Catch2::Catch2WithMain)
 catch_discover_tests(dcp_j2k_tests)
+
+# Subtitle layer tests: need synthetic fonts (fontTools) and, for schema
+# validation, schemas/ from tools/fetch_schemas.py (skipped if absent).
+set(DCP_TEST_FONT_DIR ${CMAKE_CURRENT_BINARY_DIR}/fonts)
+add_test(NAME make_test_fonts
+  COMMAND Python3::Interpreter -I ${PROJECT_SOURCE_DIR}/tools/make_test_fonts.py ${DCP_TEST_FONT_DIR})
+set_tests_properties(make_test_fonts PROPERTIES FIXTURES_SETUP test_fonts)
+
+add_executable(dcp_subtitle_tests unit/test_subtitle.cpp)
+target_link_libraries(dcp_subtitle_tests PRIVATE dcp::sub LibXml2::LibXml2 Catch2::Catch2WithMain)
+target_compile_definitions(dcp_subtitle_tests PRIVATE
+  DCP_TEST_FONT_DIR="${DCP_TEST_FONT_DIR}"
+  DCP_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schemas")
+catch_discover_tests(dcp_subtitle_tests PROPERTIES FIXTURES_REQUIRED test_fonts)
