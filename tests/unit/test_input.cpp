@@ -10,6 +10,7 @@
 #include "dcp/input/audio_source.hpp"
 #include "dcp/input/ffmpeg_info.hpp"
 #include "dcp/input/video_source.hpp"
+#include "pixel_convert.hpp"  // internal to dcpinput (src/input)
 
 // Fixtures come from tools/make_test_media.py (ctest fixture "test_media").
 
@@ -31,6 +32,28 @@ TEST_CASE("FFmpeg build info is reported", "[input]") {
   const auto info = ffmpeg_build_info();
   REQUIRE_FALSE(info.version.empty());
   REQUIRE_FALSE(info.license.empty());
+}
+
+TEST_CASE("CIE XYZ pixel formats are not taken for YCbCr or RGB", "[input][video]") {
+  // xyz12 has three full-resolution 12-bit components and no RGB flag, so to
+  // the exact converter it would look like 4:4:4 YCbCr. FFmpeg marks it with
+  // AV_PIX_FMT_FLAG_XYZ only from libavutil 58.31 (FFmpeg 7.0); FFmpeg 6.1
+  // (Ubuntu 24.04) does not have the flag.
+  using dcp::input::detail::exact_supported;
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_XYZ12LE));
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_XYZ12BE));
+  // What the exact converter is for ...
+  REQUIRE(exact_supported(AV_PIX_FMT_YUV420P));
+  REQUIRE(exact_supported(AV_PIX_FMT_YUV422P10LE));
+  REQUIRE(exact_supported(AV_PIX_FMT_RGB24));
+  REQUIRE(exact_supported(AV_PIX_FMT_RGB48LE));
+  REQUIRE(exact_supported(AV_PIX_FMT_GBRP12LE));
+  // ... and what it leaves to swscale.
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_PAL8));
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_GRAY8));
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_GBRPF32LE));
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_YUV411P));
+  REQUIRE_FALSE(exact_supported(AV_PIX_FMT_NONE));
 }
 
 TEST_CASE("8-bit PNG sequence decodes to exact float RGB", "[input][video]") {

@@ -57,14 +57,26 @@ void upsample_h(const std::vector<float>& c, int w, int log2_w, bool co_sited, s
   }
 }
 
+// CIE XYZ (xyz12le/be) is neither RGB nor YCbCr, but its descriptor has three
+// full-resolution components and no RGB flag, so it must be told apart.
+// AV_PIX_FMT_FLAG_XYZ exists from libavutil 58.31 (FFmpeg 7.0; doc/APIchanges
+// 2023-10-31). Older releases, such as FFmpeg 6.1 in Ubuntu 24.04, only have
+// the two format IDs, which are checked on every version.
+bool is_xyz(AVPixelFormat fmt, [[maybe_unused]] const AVPixFmtDescriptor* d) {
+#ifdef AV_PIX_FMT_FLAG_XYZ
+  if (d->flags & AV_PIX_FMT_FLAG_XYZ) return true;
+#endif
+  return fmt == AV_PIX_FMT_XYZ12LE || fmt == AV_PIX_FMT_XYZ12BE;
+}
+
 }  // namespace
 
 bool exact_supported(AVPixelFormat fmt) {
   const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(fmt);
   if (!d || d->nb_components < 3) return false;
   constexpr auto excluded = AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_HWACCEL |
-                            AV_PIX_FMT_FLAG_BAYER | AV_PIX_FMT_FLAG_FLOAT | AV_PIX_FMT_FLAG_XYZ;
-  if (d->flags & excluded) return false;
+                            AV_PIX_FMT_FLAG_BAYER | AV_PIX_FMT_FLAG_FLOAT;
+  if ((d->flags & excluded) || is_xyz(fmt, d)) return false;
   for (int c = 0; c < 3; ++c) {
     if (d->comp[c].depth < 1 || d->comp[c].depth > 16) return false;
   }

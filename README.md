@@ -26,7 +26,7 @@
 
 > 交付前請務必用播放軟體與實際的影院伺服器測試。這個專案仍在開發中，不保證任何一台伺服器都能播放。
 
-**已知問題**：目前只在 macOS（Apple Silicon、Homebrew）上建置並通過全部測試。Linux 尚未建置成功：Ubuntu 24.04 內建的 FFmpeg 6.1 沒有程式用到的 `AV_PIX_FMT_FLAG_XYZ`，編譯會失敗，所以上方的 CI 標章目前是紅的。
+**測試的環境**：每次推送都會在 Ubuntu 24.04（發行版內建的 FFmpeg 6.1）與 macOS 15（Homebrew 的 FFmpeg 9）上建置、跑完整測試，並以 ClairMeta 檢查測試產生的 DCP。圖形介面只有 macOS 版；Linux 上是命令列工具。
 
 ## 功能
 
@@ -70,7 +70,7 @@ ctest --preset dev
 
 ### Linux（Ubuntu 24.04，使用 vcpkg）
 
-以下是 CI 使用的步驟；如「已知問題」所述，目前會在編譯階段失敗，待修正。
+以下是 CI 使用的步驟：
 
 ```bash
 sudo apt-get install -y ninja-build pkg-config ffmpeg \

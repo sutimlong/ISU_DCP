@@ -101,32 +101,45 @@ final class PreviewModel {
       return
     }
 
-    let asset = AVURLAsset(url: source.url)
+    let url = source.url
     let stillsOnly = forceStills
     loadTask = Task { [weak self] in
-      var playable = false
-      var nominal = 0.0
-      var seconds = 0.0
-      if !stillsOnly {
-        do {
-          if try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first {
-            nominal = Double(try await track.load(.nominalFrameRate))
-            seconds = try await asset.load(.duration).seconds
-            playable = true
-          }
-        } catch {
-          playable = false
-        }
-      }
+      let movie = stillsOnly ? MovieFacts() : await PreviewModel.movieFacts(of: url)
       guard let self, self.generation == gen, !Task.isCancelled else { return }
+      let nominal = movie.nominalFrameRate
       if let v = video {
         self.clock = PreviewClock(rate: v.frameRate, frameCount: v.frameCount)
-      } else if playable, nominal > 0 {
+      } else if movie.playable, nominal > 0 {
         let whole = nominal.rounded()
         let rate = abs(nominal - whole) < 0.01 ? [Int(whole), 1] : [Int((nominal * 1000).rounded()), 1000]
+        let seconds = movie.seconds
         self.clock = PreviewClock(rate: rate, frameCount: seconds.isFinite ? Int((seconds * nominal).rounded()) : nil)
       }
-      if playable { self.startPlayer(asset) } else { self.startStills() }
+      if movie.playable { self.startPlayer(AVURLAsset(url: url)) } else { self.startStills() }
+    }
+  }
+
+  /// What `load` asks the system about a movie file before it chooses the player.
+  private struct MovieFacts: Sendable {
+    var playable = false
+    var nominalFrameRate = 0.0
+    var seconds = 0.0
+  }
+
+  /// Reads the file's header away from the main actor and brings back plain
+  /// values only. A track must not cross over: AVAssetTrack is not Sendable in
+  /// the macOS 15 SDK, and Swift 6 refuses to hand one to the main actor.
+  private nonisolated static func movieFacts(of url: URL) async -> MovieFacts {
+    let asset = AVURLAsset(url: url)
+    do {
+      guard try await asset.load(.isPlayable), let track = try await asset.loadTracks(withMediaType: .video).first else {
+        return MovieFacts()
+      }
+      let nominal = Double(try await track.load(.nominalFrameRate))
+      let seconds = try await asset.load(.duration).seconds
+      return MovieFacts(playable: true, nominalFrameRate: nominal, seconds: seconds)
+    } catch {
+      return MovieFacts()
     }
   }
 

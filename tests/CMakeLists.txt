@@ -30,6 +30,10 @@ set_tests_properties(make_test_media PROPERTIES FIXTURES_SETUP test_media)
 
 add_executable(dcp_input_tests unit/test_input.cpp)
 target_link_libraries(dcp_input_tests PRIVATE dcp::input Catch2::Catch2WithMain)
+# The pixel format gate (src/input/pixel_convert.hpp) is internal to dcpinput
+# and is tested directly; it needs the FFmpeg headers for AVPixelFormat.
+target_include_directories(dcp_input_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/input)
+target_link_libraries(dcp_input_tests PRIVATE PkgConfig::FFMPEG)
 target_compile_definitions(dcp_input_tests PRIVATE DCP_TEST_MEDIA_DIR="${DCP_TEST_MEDIA_DIR}")
 catch_discover_tests(dcp_input_tests PROPERTIES FIXTURES_REQUIRED test_media)
 

@@ -259,3 +259,5 @@ SwiftUI 原生 App（macOS 14 以上），所有工作都交給 `dcpmaker` CLI�
 - 散布用 bundle 內的 dylib 參照要改成 `@executable_path/../Frameworks`／`@loader_path`，並刪掉連結器留下的絕對 `LC_RPATH`；改完 install name 簽章就失效，arm64 不執行未簽章的程式 → 由內而外重新 ad-hoc 簽章（`build_app.sh --self-contained` 會檢查並拒絕不合格的 bundle）
 - 沒有 Developer ID 簽章與公證的 App，別人下載後會被 Gatekeeper 擋下（macOS 15 起不能再用右鍵「打開」繞過，要到「系統設定 → 隱私權與安全性」按「仍要打開」）；開發機若關閉了 Gatekeeper（`spctl` 顯示 `override=security disabled`）就看不到這個行為
 - App 內附 SMPTE 的 XSD（驗證用，與 ClairMeta、DCP-o-matic 的做法相同）；儲存庫本身不含這些檔案。正式對外散布前應確認 SMPTE 對 schema 檔的再散布條件
+- 開發機的 Homebrew FFmpeg 比發行版新很多（本機 9.x，Ubuntu 24.04 是 6.1）：`AV_PIX_FMT_FLAG_XYZ` 要 libavutil 58.31（FFmpeg 7.0）才有，直接使用在 CI 編不過 → 旗標以 `#ifdef` 判斷，並一律再以格式 ID（`AV_PIX_FMT_XYZ12LE/BE`）排除；少了這一步，舊版 FFmpeg 的 xyz12（三個全解析度分量、沒有 RGB 旗標）會被當成 4:4:4 YCbCr。用到新的 FFmpeg API 之前先查 `doc/APIchanges`
+- Swift 6 的並行檢查結果取決於 SDK：`AVAssetTrack` 在 macOS 15 的 SDK 不是 `Sendable`，從 main actor 呼叫 `asset.loadTracks` 在 CI（macos-15）編不過，在 SDK 較新的開發機卻沒有任何警告 → 影片的資訊在 `nonisolated` 函式裡讀完，只把純值（`Sendable` 的 struct）帶回 main actor
