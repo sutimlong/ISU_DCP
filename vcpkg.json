@@ -1,0 +1,10 @@
+{
+  "name": "dcpmaker",
+  "version": "0.1.0",
+  "description": "SMPTE DCP (RDD 52 Bv2.1) mastering tool",
+  "dependencies": [
+    "openssl",
+    "catch2",
+    "nlohmann-json"
+  ]
+}
