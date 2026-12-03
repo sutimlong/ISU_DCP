@@ -33,6 +33,11 @@ add_library(dcpcore
   src/core/rational.cpp
   src/core/timecode.cpp
   src/image/color.cpp
+  src/image/container.cpp
+  src/image/placement.cpp
+  src/image/resample.cpp
+  src/image/framer.cpp
+  src/image/frame_rate.cpp
   src/j2k/limits.cpp
   src/audio/layout.cpp
 )

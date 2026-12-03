@@ -14,6 +14,7 @@ add_executable(dcp_unit_tests
   unit/test_hash.cpp
   unit/test_rational_timecode.cpp
   unit/test_color.cpp
+  unit/test_image.cpp
   unit/test_limits.cpp
   unit/test_audio.cpp
 )
