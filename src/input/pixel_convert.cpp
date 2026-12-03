@@ -4,7 +4,9 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "dcp/core/error.hpp"
@@ -174,6 +176,26 @@ void convert_exact(const AVFrame* f, const YuvParams& p, ImageF32& out) {
       out.r[off + i] = yy + r_cr * v;
       out.g[off + i] = yy + g_cb * u + g_cr * v;
       out.b[off + i] = yy + b_cb * u;
+    }
+  }
+}
+
+bool float_planar_supported(AVPixelFormat fmt) {
+  return fmt == AV_PIX_FMT_GBRPF32 || fmt == AV_PIX_FMT_GBRAPF32;
+}
+
+void convert_float_planar(const AVFrame* f, ImageF32& out) {
+  if (!float_planar_supported(static_cast<AVPixelFormat>(f->format))) {
+    throw Error("convert_float_planar: unsupported pixel format");
+  }
+  const int w = f->width, h = f->height;
+  if (out.width != w || out.height != h) out = ImageF32(w, h);
+  float* const dst[3] = {out.g.data(), out.b.data(), out.r.data()};  // planes are G, B, R (, A)
+  const auto row = static_cast<std::size_t>(w);
+  for (int p = 0; p < 3; ++p) {
+    for (int y = 0; y < h; ++y) {
+      std::memcpy(dst[p] + static_cast<std::size_t>(y) * row,
+                  f->data[p] + static_cast<std::ptrdiff_t>(y) * f->linesize[p], row * sizeof(float));
     }
   }
 }

@@ -105,12 +105,18 @@ class FfmpegVideoSource final : public VideoSource {
     AVFrame* src = frame_.get();
     apply_colour_defaults(src);
 
-    if (exact_supported(static_cast<AVPixelFormat>(src->format))) {
+    const auto fmt = static_cast<AVPixelFormat>(src->format);
+    if (exact_supported(fmt)) {
       YuvParams p;
       p.matrix = src->colorspace;
       p.full_range = src->color_range == AVCOL_RANGE_JPEG;
       p.chroma_location = src->chroma_location == AVCHROMA_LOC_UNSPECIFIED ? AVCHROMA_LOC_LEFT : src->chroma_location;
       convert_exact(src, p, out);
+    } else if (float_planar_supported(fmt)) {
+      // Already the layout of ImageF32. Not through swscale: with FFmpeg 6.1
+      // (Ubuntu 24.04) its gbrpf32 -> gbrpf32 conversion left part of an EXR
+      // picture black.
+      convert_float_planar(src, out);
     } else {
       convert_with_swscale(src, out);
     }
@@ -155,8 +161,8 @@ class FfmpegVideoSource final : public VideoSource {
     await_key_ = true;
   }
 
-  // Fallback for formats convert_exact() does not handle (float/EXR, palette,
-  // Bayer, 4:1:1 ...). Float sources keep values above 1.0.
+  // Fallback for formats neither convert_exact() nor convert_float_planar()
+  // handles (greyscale, palette, Bayer, 4:1:1, other float layouts ...).
   // Uses the stateful swscale API, available in every FFmpeg >= 5 (Ubuntu
   // 24.04 ships 6.1), so it never colour-manages: only the YUV matrix and
   // range are applied.

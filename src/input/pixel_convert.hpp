@@ -31,4 +31,12 @@ bool exact_supported(AVPixelFormat fmt);
 // Converts `f` into `out` (resized as needed). Precondition: exact_supported.
 void convert_exact(const AVFrame* f, const YuvParams& p, ImageF32& out);
 
+// True for planar float RGB in the byte order of this machine (gbrpf32,
+// gbrapf32): what the EXR decoder produces.
+bool float_planar_supported(AVPixelFormat fmt);
+
+// Copies planar float RGB into `out` (resized as needed) as it is: nothing
+// is scaled or clamped, alpha is dropped. Precondition: float_planar_supported.
+void convert_float_planar(const AVFrame* f, ImageF32& out);
+
 }  // namespace dcp::input::detail

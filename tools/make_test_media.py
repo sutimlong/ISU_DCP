@@ -33,6 +33,17 @@ def write_png(path, w, h, rgb, bit_depth=8):
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def write_png_grey8(path, w, h, value):
+    """Exact 8-bit greyscale PNG (colour type 0), the same value in every pixel."""
+    import struct, zlib
+    raw = b"".join(b"\x00" + bytes([value]) * w for _ in range(h))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
 def write_tiff16(path, w, h, rgb):
     """Exact uncompressed little-endian 16-bit RGB TIFF."""
     import struct
@@ -81,7 +92,10 @@ def main(out):
     # 16-bit PNG, single frame.
     write_png(os.path.join(out, "png16.png"), 16, 8, (65535, 32768, 0), bit_depth=16)
 
-    # 32-bit float EXR from the 16-bit PNG (exercises the swscale fallback path).
+    # 8-bit greyscale PNG: one component, so it takes the swscale fallback path.
+    write_png_grey8(os.path.join(out, "grey8.png"), 16, 8, 128)
+
+    # 32-bit float EXR from the 16-bit PNG (decodes to planar float RGB).
     ffmpeg("-i", os.path.join(out, "png16.png"), "-pix_fmt", "gbrpf32le", "-compression", "0",
            os.path.join(out, "float.exr"))
 

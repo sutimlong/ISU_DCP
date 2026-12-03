@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
+#include <memory>
+#include <vector>
 
 #include "dcp/core/error.hpp"
 #include "dcp/input/audio_source.hpp"
@@ -109,15 +112,82 @@ TEST_CASE("16-bit PNG decodes exactly", "[input][video]") {
   REQUIRE(range_of(img.b).hi == 0.0f);
 }
 
-TEST_CASE("float EXR goes through the swscale fallback", "[input][video]") {
+TEST_CASE("planar float RGB is copied as it is, every pixel", "[input][video]") {
+  using namespace dcp::input::detail;
+  REQUIRE(float_planar_supported(AV_PIX_FMT_GBRPF32));
+  REQUIRE(float_planar_supported(AV_PIX_FMT_GBRAPF32));
+  REQUIRE_FALSE(float_planar_supported(AV_PIX_FMT_GRAYF32));
+  REQUIRE_FALSE(float_planar_supported(AV_PIX_FMT_RGB48LE));
+  REQUIRE_FALSE(float_planar_supported(AV_PIX_FMT_NONE));
+
+  // Plane order is G, B, R (, A). Values outside 0..1 have to survive.
+  const auto value = [](int plane, int x, int y) {
+    return static_cast<float>(plane * 100 + y * 10 + x) - 3.5f;
+  };
+  for (const AVPixelFormat fmt : {AV_PIX_FMT_GBRPF32, AV_PIX_FMT_GBRAPF32}) {
+    const std::unique_ptr<AVFrame, void (*)(AVFrame*)> f(av_frame_alloc(), [](AVFrame* p) { av_frame_free(&p); });
+    REQUIRE(f);
+    f->format = fmt;
+    f->width = 5;  // odd, so the rows carry padding
+    f->height = 3;
+    REQUIRE(av_frame_get_buffer(f.get(), 0) == 0);
+    const int planes = fmt == AV_PIX_FMT_GBRAPF32 ? 4 : 3;
+    std::vector<float> row(static_cast<std::size_t>(f->width));
+    for (int p = 0; p < planes; ++p) {
+      REQUIRE(f->linesize[p] > f->width * static_cast<int>(sizeof(float)));
+      for (int y = 0; y < f->height; ++y) {
+        for (int x = 0; x < f->width; ++x) row[static_cast<std::size_t>(x)] = value(p, x, y);
+        std::memcpy(f->data[p] + static_cast<std::ptrdiff_t>(y) * f->linesize[p], row.data(), row.size() * sizeof(float));
+      }
+    }
+
+    dcp::ImageF32 img;
+    convert_float_planar(f.get(), img);
+    REQUIRE(img.width == 5);
+    REQUIRE(img.height == 3);
+    bool same = true;
+    for (int y = 0; y < 3; ++y) {
+      for (int x = 0; x < 5; ++x) {
+        const auto i = static_cast<std::size_t>(y * 5 + x);
+        same = same && img.g[i] == value(0, x, y) && img.b[i] == value(1, x, y) && img.r[i] == value(2, x, y);
+      }
+    }
+    REQUIRE(same);
+  }
+}
+
+TEST_CASE("float EXR is read as it is, the whole picture", "[input][video]") {
   auto src = VideoSource::open(kMedia / "float.exr");
   REQUIRE(src->info().codec == "exr");
   dcp::ImageF32 img;
   REQUIRE(src->read(img));
-  // Source was (65535, 32768, 0) / 65535; the fallback is not bit-exact.
-  REQUIRE(range_of(img.r).lo == Approx(1.0f).margin(1e-3));
-  REQUIRE(range_of(img.g).lo == Approx(0.5f).margin(1e-3));
-  REQUIRE(range_of(img.b).hi == Approx(0.0f).margin(1e-3));
+  // Every pixel of the source was (65535, 32768, 0) / 65535. The file is
+  // written by the ffmpeg tool, whose conversion to float is not bit-exact.
+  const auto r = range_of(img.r), g = range_of(img.g), b = range_of(img.b);
+  CAPTURE(r.lo, r.hi, g.lo, g.hi, b.lo, b.hi);
+  REQUIRE(r.lo == Approx(1.0f).margin(1e-3));
+  REQUIRE(r.hi == Approx(1.0f).margin(1e-3));
+  REQUIRE(g.lo == Approx(0.5f).margin(1e-3));
+  REQUIRE(g.hi == Approx(0.5f).margin(1e-3));
+  REQUIRE(b.lo == Approx(0.0f).margin(1e-3));
+  REQUIRE(b.hi == Approx(0.0f).margin(1e-3));
+}
+
+TEST_CASE("8-bit grey PNG goes through the swscale fallback", "[input][video]") {
+  auto src = VideoSource::open(kMedia / "grey8.png");
+  dcp::ImageF32 img;
+  REQUIRE(src->read(img));
+  REQUIRE(img.width == 16);
+  REQUIRE(img.height == 8);
+  // Full-range grey 128 in every pixel: the same value in R, G and B.
+  // swscale widens 8 bits by shifting (128 -> 32768 / 65535), about 0.4 % low:
+  // the reason the common formats do not go through it (pixel_convert.hpp).
+  for (const auto* plane : {&img.r, &img.g, &img.b}) {
+    const auto v = range_of(*plane);
+    CAPTURE(v.lo, v.hi);
+    REQUIRE(v.lo == Approx(128.0f / 255.0f).margin(5e-3));
+    REQUIRE(v.hi == Approx(128.0f / 255.0f).margin(5e-3));
+  }
 }
 
 namespace {
@@ -176,7 +246,10 @@ TEST_CASE("tagged BT.709 ProRes: metadata and limited-range white", "[input][vid
   REQUIRE(info.bits_per_component == 10);
   REQUIRE(info.color.matrix == "bt709");
   REQUIRE(info.color.transfer == "bt709");
-  REQUIRE(info.color.range == "tv");
+  // Neither ProRes nor the QuickTime 'colr' atom stores the range. Recent
+  // FFmpeg reports ProRes as "tv" all the same, FFmpeg 6.1 as "unknown";
+  // either way the picture is read as limited range (checked below).
+  REQUIRE((info.color.range == "tv" || info.color.range == "unknown"));
 
   dcp::ImageF32 img;
   int frames = 0;
