@@ -42,6 +42,10 @@ add_library(dcpcore
   src/j2k/limits.cpp
   src/j2k/codestream.cpp
   src/audio/layout.cpp
+  src/audio/mapping.cpp
+  src/audio/pcm.cpp
+  src/audio/meter.cpp
+  src/audio/sound_track.cpp
 )
 add_library(dcp::core ALIAS dcpcore)
 target_include_directories(dcpcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

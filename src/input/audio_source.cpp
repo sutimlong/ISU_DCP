@@ -6,6 +6,8 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 
 #include "dcp/core/error.hpp"
 #include "ffmpeg_util.hpp"
@@ -43,10 +45,17 @@ class FfmpegAudioSource final : public AudioSource {
       info_.duration_samples = av_rescale_q(st->duration, st->time_base, AVRational{1, info_.sample_rate});
     }
 
-    // Resample to 48 kHz planar float; channel layout unchanged.
+    // Resample to 48 kHz planar float; channel layout unchanged. A speed
+    // change is a resampling ratio: treat the input as if it were recorded
+    // at sample_rate * speed. Both rates are scaled by the ratio's terms so
+    // they stay integers (48000 * 1001/1000 -> 48048000 : 48000000).
+    if (options.speed.num <= 0) throw Error("AudioSource: speed must be positive");
+    const std::int64_t in_rate = std::int64_t{c->sample_rate} * options.speed.num;
+    const std::int64_t out_rate = std::int64_t{kOutputRate} * options.speed.den;
+    if (in_rate > INT32_MAX || out_rate > INT32_MAX) throw Error("AudioSource: speed ratio too fine");
     SwrContext* raw = nullptr;
-    check(swr_alloc_set_opts2(&raw, &c->ch_layout, AV_SAMPLE_FMT_FLTP, kOutputRate,
-                              &c->ch_layout, c->sample_fmt, c->sample_rate, 0, nullptr),
+    check(swr_alloc_set_opts2(&raw, &c->ch_layout, AV_SAMPLE_FMT_FLTP, static_cast<int>(out_rate),
+                              &c->ch_layout, c->sample_fmt, static_cast<int>(in_rate), 0, nullptr),
           "swr_alloc_set_opts2");
     swr_.reset(raw);
     // Longer filter than the default (32) for a cleaner 44.1 -> 48 kHz path.

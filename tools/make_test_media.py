@@ -107,6 +107,13 @@ def main(out):
     ffmpeg("-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*1000*t)|0.5*sin(2*PI*1000*t):s=44100:d=1",
            "-c:a", "pcm_s24le", os.path.join(out, "sine_44k1_stereo.wav"))
 
+    # 48 kHz 24-bit 7.1, 1 s, channel k (FFmpeg order FL FR FC LFE BL BR SL SR) = 0.1 * (k + 1).
+    ffmpeg("-f", "lavfi", "-i", "aevalsrc=0.1|0.2|0.3|0.4|0.5|0.6|0.7|0.8:s=48000:d=1:channel_layout=7.1",
+           "-c:a", "pcm_s24le", os.path.join(out, "dc_48k_71.wav"))
+
+    # 48 kHz 24-bit mono, 1 s, constant 0.05 (an HI or VI-N track).
+    ffmpeg("-f", "lavfi", "-i", "aevalsrc=0.05:s=48000:d=1", "-c:a", "pcm_s24le", os.path.join(out, "hi_mono.wav"))
+
     # 48 kHz 24-bit 5.1, 2 s, each channel a distinct constant.
     ffmpeg("-f", "lavfi", "-i", "aevalsrc=0.1|0.2|0.3|0.4|0.5|0.6:s=48000:d=2:channel_layout=5.1(side)",
            "-c:a", "pcm_s24le", os.path.join(out, "dc_48k_51.wav"))

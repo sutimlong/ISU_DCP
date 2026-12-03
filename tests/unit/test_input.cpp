@@ -252,3 +252,55 @@ TEST_CASE("audio track of a movie file", "[input][audio]") {
   REQUIRE(range_of(planes[1]).hi == Approx(-0.25f).margin(1e-6));
   REQUIRE_THROWS_AS(AudioSource::open(kMedia / "prores_white_709.mov", {.stream_index = 0}), dcp::Error);
 }
+
+// ---------------------------------------------------------------- audio layer end-to-end
+
+#include "dcp/audio/mapping.hpp"
+#include "dcp/audio/pcm.hpp"
+#include "dcp/audio/sound_track.hpp"
+
+namespace {
+dcp::audio::Stream as_stream(AudioSource& s) {
+  return {s.info().channels, [&s](std::int64_t n, std::vector<std::vector<float>>& p) { return s.read(n, p); }};
+}
+std::int32_t packed_sample(std::span<const std::uint8_t> unit, std::size_t sample, int position) {
+  const std::size_t o = (sample * 16 + static_cast<std::size_t>(position - 1)) * 3;
+  const auto u = static_cast<std::uint32_t>(unit[o] | (unit[o + 1] << 8) | (unit[o + 2] << 16));
+  return static_cast<std::int32_t>(u << 8) >> 8;
+}
+// The 24-bit value FFmpeg wrote for constant v (it truncates).
+std::int32_t s24(double v) { return static_cast<std::int32_t>(v * 8388608.0); }
+}  // namespace
+
+TEST_CASE("7.1 WAV + mono HI render bit-exactly into Configuration 4", "[input][audio][render]") {
+  using namespace dcp::audio;
+  auto main = AudioSource::open(kMedia / "dc_48k_71.wav");
+  auto hi = AudioSource::open(kMedia / "hi_mono.wav");
+  auto map = auto_map(main->info().channel_names);
+  map.channels.push_back({0, Channel::HI, 1});
+  std::vector<Stream> streams{as_stream(*main), as_stream(*hi)};
+
+  std::vector<std::uint8_t> first;
+  const auto rep = render_sound_track(streams, map, dcp::Rational(24), 24, [&](std::int64_t i, std::span<const std::uint8_t> b) {
+    if (i == 0) first.assign(b.begin(), b.end());
+  });
+  REQUIRE(rep.padded_samples == 0);
+  REQUIRE(rep.truncated_samples == 0);
+  // File order FL FR FC LFE BL BR SL SR = 0.1 ... 0.8.
+  const std::pair<int, double> expect[] = {{1, 0.1}, {2, 0.2}, {3, 0.3}, {4, 0.4}, {5, 0.7}, {6, 0.8},
+                                           {7, 0.05}, {11, 0.5}, {12, 0.6}};
+  for (auto [position, v] : expect) {
+    INFO("container channel " << position);
+    REQUIRE(packed_sample(first, 1000, position) == s24(v));
+  }
+  for (int p : {8, 9, 10, 13, 14, 15, 16}) REQUIRE(packed_sample(first, 1000, p) == 0);
+}
+
+TEST_CASE("23.976 -> 24 speed-up shortens audio by 1000/1001", "[input][audio]") {
+  auto src = AudioSource::open(kMedia / "sine_44k1_stereo.wav", {.speed = dcp::Rational(1001, 1000)});
+  std::vector<std::vector<float>> planes;
+  std::int64_t total = 0;
+  for (std::int64_t n; (n = src->read(4800, planes)) > 0;) total += n;
+  // 1 s at 44.1 kHz played 0.1% faster -> 48000 * 1000/1001 = 47952.05 samples.
+  REQUIRE(std::abs(total - 47952) <= 2);
+}

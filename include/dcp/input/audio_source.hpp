@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "dcp/core/rational.hpp"
+
 // Decodes an audio stream (from a WAV/BWF or the audio of a movie file) and
 // resamples it to 48 kHz planar float, keeping the source channel order.
 // Mapping into the 16-channel Configuration 4 container, 24-bit quantization
@@ -25,6 +27,10 @@ struct AudioInfo {
 
 struct AudioOptions {
   int stream_index = -1;  // -1 = FFmpeg's "best" audio stream
+  // Playback speed change for frame-rate relabelling (FrameRatePlan::speed):
+  // 1001/1000 plays 0.1% faster, so 1 s of source becomes 1000/1001 s at
+  // 48 kHz. Pitch shifts with speed (no time-stretching).
+  Rational speed{1, 1};
 };
 
 class AudioSource {
