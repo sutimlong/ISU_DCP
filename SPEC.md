@@ -222,3 +222,9 @@
 - ST 428-7 2010 XSD 的 Font@Effect 預設為 shadow，但正文 6.4.3 說是 none（衝突時以正文為準）→ Effect 一律明寫
 - 空白 Timed Text 現依 SMPTE RP 428-22（取代 ISDCF Doc 16）；有廠商（Deluxe）拒收空 Text，且字型須含 .notdef / U+0000 / U+000D / U+0020
 - 字幕與字型容量上限的「MB」取 10^6 位元組（較嚴格的解讀）
+- ClairMeta 1.6.3 對 RP 428-22 空白字幕（Subtitle 只能有 TimeIn/TimeOut，RP 428-22:2025 §5.5）會因讀 `SpotNumber` 而內部錯誤 → `tools/clairmeta_check.py` 只略過那兩項檢查；若交付方 QC 用 ClairMeta，可能需要「空白字幕加 SpotNumber」的交付 preset（偏離 RP 428-22）
+- asdcplib 的 CMake 目標名為 `libasdcp`/`libkumu` 且 PREFIX 為空 → 封存檔是 `libasdcp.a`，不是 `liblibasdcp.a`；寫錯會讓 ExternalProject 每次重建
+- Sound MXF 的 ChannelAssignment 與 MCA 子描述子在 `OpenWrite` 之後才加入標頭（與 asdcp-wrap 相同），`Finalize` 重寫標頭時才落地 → 一定要以讀回驗證
+- `ScreenAspectRatio` 寫未約分的寬高（`1998 1080`）；約分後（`37 20`）在 XSD 上合法但與業界慣例不同
+- CPL 的 XSD 以 `processContents="lax"` 收 ST 429-16 metadata：只載入 CPL XSD 時 metadata 等於沒驗 → 用 `schemas/cpl-validation.xsd` 同時載入兩份 schema（有負面測試保證）
+- 測試用固定 IssueDate 可能落在未來，ClairMeta 會判 post-dated 錯誤 → 端到端測試用目前時間

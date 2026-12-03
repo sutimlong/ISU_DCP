@@ -18,6 +18,7 @@ if(APPLE AND NOT OPENSSL_ROOT_DIR AND EXISTS /opt/homebrew/opt/openssl@3)
   set(OPENSSL_ROOT_DIR /opt/homebrew/opt/openssl@3)
 endif()
 find_package(OpenSSL 3 REQUIRED)            # Apache-2.0
+include(Asdcplib)                           # BSD-3, pinned source build
 
 # FFmpeg (LGPL, dynamic linking only). Located with pkg-config so system,
 # Homebrew and self-built LGPL installs all work.
@@ -82,7 +83,19 @@ add_library(dcpsub
 add_library(dcp::sub ALIAS dcpsub)
 target_link_libraries(dcpsub PUBLIC dcp::core PRIVATE PkgConfig::HARFBUZZ LibXml2::LibXml2)
 
-foreach(t dcpcore dcpinput dcpj2k dcpsub)
+# Packaging layer: MXF track files (asdcplib), CPL/PKL/ASSETMAP/VOLINDEX,
+# ISDCF naming and DCP assembly.
+add_library(dcppkg
+  src/xml/writer.cpp
+  src/package/mxf.cpp
+  src/package/documents.cpp
+  src/package/naming.cpp
+  src/package/assemble.cpp
+)
+add_library(dcp::pkg ALIAS dcppkg)
+target_link_libraries(dcppkg PUBLIC dcp::core dcp::sub PRIVATE asdcp::asdcp)
+
+foreach(t dcpcore dcpinput dcpj2k dcpsub dcppkg)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
   else()

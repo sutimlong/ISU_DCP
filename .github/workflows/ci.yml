@@ -38,3 +38,10 @@ jobs:
         run: cmake --build --preset vcpkg
       - name: Test
         run: ctest --preset vcpkg
+      # The package tests leave a two-reel Bv2.1 DCP in tests/dcp_out/e2e.
+      - name: ClairMeta check of the test DCP
+        run: |
+          python3 -m venv .venv-clairmeta
+          .venv-clairmeta/bin/pip install clairmeta==1.6.3
+          PATH="$PWD/build/vcpkg/_deps/asdcplib-install/bin:$PATH" \
+            .venv-clairmeta/bin/python -I tools/clairmeta_check.py build/vcpkg/tests/dcp_out/e2e

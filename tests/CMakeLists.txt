@@ -51,3 +51,14 @@ target_compile_definitions(dcp_subtitle_tests PRIVATE
   DCP_TEST_FONT_DIR="${DCP_TEST_FONT_DIR}"
   DCP_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schemas")
 catch_discover_tests(dcp_subtitle_tests PROPERTIES FIXTURES_REQUIRED test_fonts)
+
+# Packaging layer: MXF (asdcplib), CPL/PKL/ASSETMAP, ISDCF naming and an
+# end-to-end two-reel DCP left in ${DCP_TEST_OUT_DIR}/e2e for ClairMeta.
+set(DCP_TEST_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/dcp_out)
+add_executable(dcp_package_tests unit/test_package.cpp)
+target_link_libraries(dcp_package_tests PRIVATE dcp::pkg dcp::j2k LibXml2::LibXml2 Catch2::Catch2WithMain)
+target_compile_definitions(dcp_package_tests PRIVATE
+  DCP_TEST_FONT_DIR="${DCP_TEST_FONT_DIR}"
+  DCP_TEST_OUT_DIR="${DCP_TEST_OUT_DIR}"
+  DCP_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schemas")
+catch_discover_tests(dcp_package_tests PROPERTIES FIXTURES_REQUIRED test_fonts)
