@@ -77,6 +77,16 @@ def write_y4m_422p10(path, w, h, frames, y, cb_even, cb_odd, cr):
             f.write(b"FRAME\n" + y_plane + cb_plane + cr_plane)
 
 
+def write_y4m_411p8(path, w, h, frames, y, cb, cr):
+    """8-bit 4:1:1 YUV4MPEG2 (chroma a quarter as wide), the same colour in every pixel."""
+    assert w % 4 == 0
+    frame = bytes([y]) * (w * h) + bytes([cb]) * (w // 4 * h) + bytes([cr]) * (w // 4 * h)
+    with open(path, "wb") as f:
+        f.write(f"YUV4MPEG2 W{w} H{h} F24:1 Ip A1:1 C411\n".encode())
+        for _ in range(frames):
+            f.write(b"FRAME\n" + frame)
+
+
 def main(out):
     os.makedirs(os.path.join(out, "png_seq"), exist_ok=True)
     os.makedirs(os.path.join(out, "tiff16_seq"), exist_ok=True)
@@ -94,6 +104,10 @@ def main(out):
 
     # 8-bit greyscale PNG: one component, so it takes the swscale fallback path.
     write_png_grey8(os.path.join(out, "grey8.png"), 16, 8, 128)
+
+    # 8-bit 4:1:1 limited YUV (the DV layout), untagged, height < 720: the
+    # swscale fallback has to apply the BT.601 matrix and the range.
+    write_y4m_411p8(os.path.join(out, "yuv411p.y4m"), 16, 8, 2, 180, 100, 160)
 
     # 32-bit float EXR from the 16-bit PNG (decodes to planar float RGB).
     ffmpeg("-i", os.path.join(out, "png16.png"), "-pix_fmt", "gbrpf32le", "-compression", "0",

@@ -260,6 +260,6 @@ SwiftUI 原生 App（macOS 14 以上），所有工作都交給 `dcpmaker` CLI�
 - 沒有 Developer ID 簽章與公證的 App，別人下載後會被 Gatekeeper 擋下（macOS 15 起不能再用右鍵「打開」繞過，要到「系統設定 → 隱私權與安全性」按「仍要打開」）；開發機若關閉了 Gatekeeper（`spctl` 顯示 `override=security disabled`）就看不到這個行為
 - App 內附 SMPTE 的 XSD（驗證用，與 ClairMeta、DCP-o-matic 的做法相同）；儲存庫本身不含這些檔案。正式對外散布前應確認 SMPTE 對 schema 檔的再散布條件
 - 開發機的 Homebrew FFmpeg 比發行版新很多（本機 9.x，Ubuntu 24.04 是 6.1）：`AV_PIX_FMT_FLAG_XYZ` 要 libavutil 58.31（FFmpeg 7.0）才有，直接使用在 CI 編不過 → 旗標以 `#ifdef` 判斷，並一律再以格式 ID（`AV_PIX_FMT_XYZ12LE/BE`）排除；少了這一步，舊版 FFmpeg 的 xyz12（三個全解析度分量、沒有 RGB 旗標）會被當成 4:4:4 YCbCr。用到新的 FFmpeg API 之前先查 `doc/APIchanges`
-- FFmpeg 6.1 的 swscale 在來源與目標都是 `gbrpf32`（EXR 解碼後的平面浮點 RGB）時，轉出來的畫面有一部分是黑的（CI 在 Ubuntu 24.04 測到；新版 FFmpeg 正常）→ 平面浮點 RGB 不經 swscale，直接複製到 `ImageF32`（`convert_float_planar`），測試檢查整張畫面的最小與最大值
+- FFmpeg 6.1 的 swscale 浮點輸出不可靠（CI 在 Ubuntu 24.04 測到，新版 FFmpeg 正常）：`gbrpf32` → `gbrpf32`（EXR 解碼後的平面浮點 RGB）有一部分畫面是黑的；8-bit 來源（灰階 PNG）→ `gbrpf32` 整張都是 0 → 平面浮點 RGB 不經 swscale，直接複製到 `ImageF32`（`convert_float_planar`）；其餘走 swscale 的格式一律輸出 16-bit 整數的 `rgb48` 再由 `convert_exact` 讀取（新版 FFmpeg 上數值與浮點輸出完全相同）。測試檢查整張畫面每個色版的最小與最大值，並以灰階 PNG 與 4:1:1 YUV 涵蓋 swscale 這條路
 - 串流層級的色彩範圍（`codecpar->color_range`）會因 FFmpeg 版本而不同：同一個 ProRes MOV，新版回報 `tv`，6.1 回報 `unknown`。ProRes 與 QuickTime 的 `colr` atom 本來就不記錄範圍；未標記的 YCbCr 一律當 limited range，測試以像素值為準，不比對這個標記
 - Swift 6 的並行檢查結果取決於 SDK：`AVAssetTrack` 在 macOS 15 的 SDK 不是 `Sendable`，從 main actor 呼叫 `asset.loadTracks` 在 CI（macos-15）編不過，在 SDK 較新的開發機卻沒有任何警告 → 影片的資訊在 `nonisolated` 函式裡讀完，只把純值（`Sendable` 的 struct）帶回 main actor

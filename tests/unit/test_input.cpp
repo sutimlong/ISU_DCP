@@ -200,6 +200,36 @@ std::array<float, 3> yuv_to_rgb(float kr, float kb, float cb, float cr) {
 }
 }  // namespace
 
+TEST_CASE("8-bit 4:1:1 YUV goes through the swscale fallback: matrix and range", "[input][video]") {
+  auto src = VideoSource::open(kMedia / "yuv411p.y4m");
+  REQUIRE(src->info().frame_count == 2);
+  // Y = 180, Cb = 100, Cr = 160, limited range, BT.601 (untagged, height < 720).
+  const float y = (180.0f - 16.0f) / 219.0f;
+  const float cb = (100.0f - 128.0f) / 224.0f, cr = (160.0f - 128.0f) / 224.0f;
+  const float kr = 0.299f, kb = 0.114f;
+  const float er = y + 2.0f * (1.0f - kr) * cr;
+  const float eb = y + 2.0f * (1.0f - kb) * cb;
+  const float eg = (y - kr * er - kb * eb) / (1.0f - kr - kb);
+
+  dcp::ImageF32 img;
+  int frames = 0;
+  while (src->read(img)) {
+    ++frames;
+    REQUIRE(img.width == 16);
+    REQUIRE(img.height == 8);
+    const auto r = range_of(img.r), g = range_of(img.g), b = range_of(img.b);
+    CAPTURE(r.lo, r.hi, g.lo, g.hi, b.lo, b.hi, er, eg, eb);
+    // swscale is not exact (see the grey PNG); BT.709 would be off by 0.025.
+    REQUIRE(r.lo == Approx(er).margin(1e-2));
+    REQUIRE(r.hi == Approx(er).margin(1e-2));
+    REQUIRE(g.lo == Approx(eg).margin(1e-2));
+    REQUIRE(g.hi == Approx(eg).margin(1e-2));
+    REQUIRE(b.lo == Approx(eb).margin(1e-2));
+    REQUIRE(b.hi == Approx(eb).margin(1e-2));
+  }
+  REQUIRE(frames == 2);
+}
+
 TEST_CASE("10-bit 4:2:2 YUV: matrix, range and co-sited chroma", "[input][video]") {
   const float cb = -100.0f / 896.0f;  // 412 in 10-bit limited
   const float cr = 448.0f / 896.0f;   // 960

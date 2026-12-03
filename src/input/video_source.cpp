@@ -162,14 +162,18 @@ class FfmpegVideoSource final : public VideoSource {
   }
 
   // Fallback for formats neither convert_exact() nor convert_float_planar()
-  // handles (greyscale, palette, Bayer, 4:1:1, other float layouts ...).
-  // Uses the stateful swscale API, available in every FFmpeg >= 5 (Ubuntu
-  // 24.04 ships 6.1), so it never colour-manages: only the YUV matrix and
-  // range are applied.
+  // handles (greyscale, palette, Bayer, 4:1:1, other float layouts ...):
+  // swscale to 16-bit RGB, which convert_exact() then reads. Values outside
+  // 0..1 are clipped.
+  //
+  // 16-bit integer output, not float: with FFmpeg 6.1 (Ubuntu 24.04) swscale's
+  // float output from an 8-bit source is all zeros. The stateful swscale API
+  // exists in every FFmpeg >= 5 and never colour-manages: only the YUV matrix
+  // and range are applied.
   void convert_with_swscale(const AVFrame* src, ImageF32& out) {
     const auto src_fmt = static_cast<AVPixelFormat>(src->format);
     sws_.reset(sws_getCachedContext(sws_.release(), src->width, src->height, src_fmt, src->width, src->height,
-                                    AV_PIX_FMT_GBRPF32,
+                                    AV_PIX_FMT_RGB48,
                                     SWS_BICUBIC | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT | SWS_FULL_CHR_H_INP,
                                     nullptr, nullptr, nullptr));
     if (!sws_) throw Error("swscale cannot convert from " + name_or_unknown(av_get_pix_fmt_name(src_fmt)));
@@ -177,22 +181,16 @@ class FfmpegVideoSource final : public VideoSource {
                              sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
 
     av_frame_unref(rgb_.get());
-    rgb_->format = AV_PIX_FMT_GBRPF32;
+    rgb_->format = AV_PIX_FMT_RGB48;
     rgb_->width = src->width;
     rgb_->height = src->height;
     check(av_frame_get_buffer(rgb_.get(), 0), "allocate RGB frame");
     check(sws_scale(sws_.get(), src->data, src->linesize, 0, src->height, rgb_->data, rgb_->linesize),
-          "convert to planar float RGB");
+          "convert to 16-bit RGB");
 
-    if (out.width != src->width || out.height != src->height) out = ImageF32(src->width, src->height);
-    const auto w = static_cast<std::size_t>(src->width);
-    float* const dst[3] = {out.g.data(), out.b.data(), out.r.data()};  // GBRP order
-    for (int y = 0; y < src->height; ++y) {
-      const std::size_t off = static_cast<std::size_t>(y) * w;
-      for (int p = 0; p < 3; ++p) {
-        std::memcpy(dst[p] + off, rgb_->data[p] + static_cast<std::ptrdiff_t>(y) * rgb_->linesize[p], w * sizeof(float));
-      }
-    }
+    YuvParams full;
+    full.full_range = true;  // code value / 65535
+    convert_exact(rgb_.get(), full, out);
   }
 
   void apply_colour_defaults(AVFrame* f) const {
