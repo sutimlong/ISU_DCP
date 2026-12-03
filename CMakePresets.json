@@ -27,6 +27,29 @@
       "inherits": "dev",
       "binaryDir": "${sourceDir}/build/vcpkg",
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+    },
+    {
+      "name": "dist",
+      "displayName": "Distributable macOS build (arm64, macOS 14+; libraries from tools/build_macos_deps.sh, LGPL FFmpeg)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/dist",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "environment": {
+        "PKG_CONFIG_LIBDIR": "${sourceDir}/build/deps/macos-arm64/lib/pkgconfig"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "14.0",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "DCP_WARNINGS_AS_ERRORS": "ON",
+        "DCP_ALLOW_GPL_FFMPEG": "OFF",
+        "OPENSSL_ROOT_DIR": "${sourceDir}/build/deps/macos-arm64",
+        "OPENSSL_USE_STATIC_LIBS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -41,6 +64,10 @@
     {
       "name": "vcpkg",
       "configurePreset": "vcpkg"
+    },
+    {
+      "name": "dist",
+      "configurePreset": "dist"
     }
   ],
   "testPresets": [
@@ -54,6 +81,13 @@
     {
       "name": "vcpkg",
       "configurePreset": "vcpkg",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dist",
+      "configurePreset": "dist",
       "output": {
         "outputOnFailure": true
       }

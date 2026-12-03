@@ -20,7 +20,7 @@
 | 2K Flat（1998×1080）、2K Scope（2048×858），24 fps | 加密、KDM／DKDM |
 | 5.1／7.1 聲音、SRT 字幕（含中文） | 3D、HFR、HDR、IAB、Interop 輸出 |
 | CPL／PKL 簽章、Bv2.1 驗證 | Linux／Windows 圖形介面 |
-| macOS App | 可散布的安裝檔 |
+| macOS App，可打包成給其他 Mac 用的 DMG | Apple 簽章與公證（需要開發者帳號） |
 
 4K 畫幅（3996×2160、4096×1716）可以選，但還沒經過驗收測試。
 
@@ -86,7 +86,7 @@ ctest --preset vcpkg
 
 asdcplib 會在建置時從固定版本的原始碼編譯，不需要另外安裝。SMPTE 的 XML schema 不隨本儲存庫散布，由 `tools/fetch_schemas.py` 下載到 `schemas/`。
 
-> **關於 FFmpeg**：Homebrew 與多數發行版的 FFmpeg 是以 GPL 選項編譯的。`dev` 與 `vcpkg` 兩個 preset 允許這樣的 FFmpeg，只供本機開發使用，**做出來的執行檔不可散布**。`release` preset 會拒絕 GPL 的 FFmpeg，需要自行編譯 LGPL 版本。
+> **關於 FFmpeg**：Homebrew 與多數發行版的 FFmpeg 是以 GPL 選項編譯的。`dev` 與 `vcpkg` 兩個 preset 允許這樣的 FFmpeg，只供本機開發使用，**做出來的執行檔不可散布**。`release` 與 `dist` preset 會拒絕 GPL 的 FFmpeg；要散布請用下面「打包給其他 Mac」的做法，它會自行編譯 LGPL 版本。
 
 ### macOS App
 
@@ -98,6 +98,21 @@ open "build/dev/ISU DCP.app"
 ```
 
 這個 bundle 內含上面建好的 `dcpmaker`，同樣只供本機開發使用，不可散布。
+
+### 打包給其他 Mac
+
+```bash
+gui/macos/build_dist.sh
+```
+
+產出 `build/dist/ISU-DCP-<版本>-arm64.dmg`：一個不依賴 Homebrew、可以拿到其他 Apple Silicon Mac（macOS 14 以上）使用的 App。腳本會：
+
+1. 以 `tools/build_macos_deps.sh` 從固定版本的原始碼（檢查 SHA-256）編譯 OpenSSL、OpenJPEG、HarfBuzz 與 **LGPL 版的 FFmpeg**（不啟用任何 GPL 或 nonfree 選項，只保留讀檔與解碼）。
+2. 以 `dist` preset 建置 `dcpmaker` 並跑完整測試。
+3. 把 FFmpeg 的動態程式庫放進 App 的 `Contents/Frameworks`，並檢查 App 內沒有任何東西指向這台電腦的路徑、每個執行檔都能在 macOS 14 啟動。
+4. 附上各第三方元件的授權條款（`Contents/Resources/Licenses`），做成 DMG。
+
+這個 App 只有 ad-hoc 簽章，**沒有 Apple 開發者簽章與公證**。別人下載後第一次開啟會被 macOS 擋下，需要到「系統設定 → 隱私權與安全性」按「仍要打開」（DMG 裡的「請先讀我.txt」有說明）。要免除這一步，需要 Apple Developer 帳號來簽章並公證。
 
 ## 使用命令列工具
 
@@ -138,9 +153,9 @@ dcpmaker verify dcp/HAIGANG_SHR-1_F_ZH-ZH_TW_51_2K_ISU_20261203_ISU_SMPTE_OV
 | 路徑 | 內容 |
 |---|---|
 | `include/`、`src/` | 核心程式庫與 `dcpmaker`：輸入、影像、J2K、聲音、字幕、封裝、簽章、驗證 |
-| `gui/macos/` | macOS App（Swift 套件）與打包腳本 |
+| `gui/macos/` | macOS App（Swift 套件）與打包腳本（`build_app.sh`、`build_dist.sh`） |
 | `tests/` | 單元測試與命令列端到端測試 |
-| `tools/` | 下載 schema、產生測試素材、ClairMeta 檢查等腳本 |
+| `tools/` | 下載 schema、產生測試素材、ClairMeta 檢查、編譯發行用相依套件等腳本 |
 | `docs/` | 專案檔 schema 與截圖 |
 | `SPEC.md` | 規格、里程碑、測試策略、已知陷阱 |
 
