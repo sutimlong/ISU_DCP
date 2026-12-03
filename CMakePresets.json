@@ -3,19 +3,23 @@
   "configurePresets": [
     {
       "name": "dev",
-      "displayName": "Development (system / Homebrew packages)",
+      "displayName": "Development (system / Homebrew packages; GPL FFmpeg allowed, do not ship)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/dev",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "DCP_WARNINGS_AS_ERRORS": "ON"
+        "DCP_WARNINGS_AS_ERRORS": "ON",
+        "DCP_ALLOW_GPL_FFMPEG": "ON"
       }
     },
     {
       "name": "release",
       "inherits": "dev",
       "binaryDir": "${sourceDir}/build/release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DCP_ALLOW_GPL_FFMPEG": "OFF"
+      }
     },
     {
       "name": "vcpkg",
@@ -26,12 +30,33 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev" },
-    { "name": "release", "configurePreset": "release" },
-    { "name": "vcpkg", "configurePreset": "vcpkg" }
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "vcpkg",
+      "configurePreset": "vcpkg"
+    }
   ],
   "testPresets": [
-    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },
-    { "name": "vcpkg", "configurePreset": "vcpkg", "output": { "outputOnFailure": true } }
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "vcpkg",
+      "configurePreset": "vcpkg",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
   ]
 }

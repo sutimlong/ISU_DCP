@@ -19,6 +19,13 @@ if(APPLE AND NOT OPENSSL_ROOT_DIR AND EXISTS /opt/homebrew/opt/openssl@3)
 endif()
 find_package(OpenSSL 3 REQUIRED)            # Apache-2.0
 
+# FFmpeg (LGPL, dynamic linking only). Located with pkg-config so system,
+# Homebrew and self-built LGPL installs all work.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
+  libavformat libavcodec libavutil libswscale libswresample)
+dcp_check_ffmpeg_license(PkgConfig::FFMPEG)
+
 # --- Library ------------------------------------------------------------------
 add_library(dcpcore
   src/core/uuid.cpp
@@ -33,12 +40,26 @@ add_library(dcp::core ALIAS dcpcore)
 target_include_directories(dcpcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(dcpcore PUBLIC OpenSSL::Crypto)
 
-if(MSVC)
-  target_compile_options(dcpcore PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
-else()
-  target_compile_options(dcpcore PRIVATE -Wall -Wextra -Wpedantic -Wconversion
-    $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:-Werror>)
-endif()
+# Input/decoding layer: the only target that links FFmpeg.
+add_library(dcpinput
+  src/input/ffmpeg_util.cpp
+  src/input/pixel_convert.cpp
+  src/input/video_source.cpp
+  src/input/audio_source.cpp
+)
+add_library(dcp::input ALIAS dcpinput)
+target_link_libraries(dcpinput PUBLIC dcp::core PRIVATE PkgConfig::FFMPEG)
+# FFmpeg's C headers require this when included from C++.
+target_compile_definitions(dcpinput PRIVATE __STDC_CONSTANT_MACROS)
+
+foreach(t dcpcore dcpinput)
+  if(MSVC)
+    target_compile_options(${t} PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
+  else()
+    target_compile_options(${t} PRIVATE -Wall -Wextra -Wpedantic -Wconversion
+      $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:-Werror>)
+  endif()
+endforeach()
 
 # --- Tests ----------------------------------------------------------------------
 if(DCP_BUILD_TESTS)
