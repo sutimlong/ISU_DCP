@@ -4,6 +4,7 @@
   "description": "SMPTE DCP (RDD 52 Bv2.1) mastering tool",
   "dependencies": [
     "openssl",
+    "openjpeg",
     "catch2",
     "nlohmann-json"
   ]

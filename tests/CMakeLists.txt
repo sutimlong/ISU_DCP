@@ -32,3 +32,8 @@ add_executable(dcp_input_tests unit/test_input.cpp)
 target_link_libraries(dcp_input_tests PRIVATE dcp::input Catch2::Catch2WithMain)
 target_compile_definitions(dcp_input_tests PRIVATE DCP_TEST_MEDIA_DIR="${DCP_TEST_MEDIA_DIR}")
 catch_discover_tests(dcp_input_tests PROPERTIES FIXTURES_REQUIRED test_media)
+
+# JPEG 2000 encoder + codestream checker tests.
+add_executable(dcp_j2k_tests unit/test_j2k.cpp)
+target_link_libraries(dcp_j2k_tests PRIVATE dcp::j2k Catch2::Catch2WithMain)
+catch_discover_tests(dcp_j2k_tests)

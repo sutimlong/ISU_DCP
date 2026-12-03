@@ -23,10 +23,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config ffmpeg \
-            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \\
+            libopenjp2-7-dev
       - name: Install Ninja and FFmpeg (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja pkg-config ffmpeg
+        run: brew install ninja pkg-config ffmpeg openjpeg
       - name: Configure
         run: cmake --preset vcpkg
       - name: Build

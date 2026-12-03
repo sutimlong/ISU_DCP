@@ -22,6 +22,7 @@ find_package(OpenSSL 3 REQUIRED)            # Apache-2.0
 # FFmpeg (LGPL, dynamic linking only). Located with pkg-config so system,
 # Homebrew and self-built LGPL installs all work.
 find_package(PkgConfig REQUIRED)
+pkg_check_modules(OPENJPEG REQUIRED IMPORTED_TARGET libopenjp2>=2.5.0)  # BSD-2; GUARD_BITS needs 2.5
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
   libavformat libavcodec libavutil libswscale libswresample)
 dcp_check_ffmpeg_license(PkgConfig::FFMPEG)
@@ -39,6 +40,7 @@ add_library(dcpcore
   src/image/framer.cpp
   src/image/frame_rate.cpp
   src/j2k/limits.cpp
+  src/j2k/codestream.cpp
   src/audio/layout.cpp
 )
 add_library(dcp::core ALIAS dcpcore)
@@ -57,7 +59,12 @@ target_link_libraries(dcpinput PUBLIC dcp::core PRIVATE PkgConfig::FFMPEG)
 # FFmpeg's C headers require this when included from C++.
 target_compile_definitions(dcpinput PRIVATE __STDC_CONSTANT_MACROS)
 
-foreach(t dcpcore dcpinput)
+# JPEG 2000 encoding layer.
+add_library(dcpj2k src/j2k/openjpeg_encoder.cpp)
+add_library(dcp::j2k ALIAS dcpj2k)
+target_link_libraries(dcpj2k PUBLIC dcp::core PRIVATE PkgConfig::OPENJPEG)
+
+foreach(t dcpcore dcpinput dcpj2k)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4 $<$<BOOL:${DCP_WARNINGS_AS_ERRORS}>:/WX>)
   else()
