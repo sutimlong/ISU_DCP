@@ -116,11 +116,22 @@ target_compile_definitions(dcpverify PRIVATE DCP_VERSION="${PROJECT_VERSION}")
 # Command-line tool.
 add_executable(dcpmaker
   src/cli/main.cpp
+  src/cli/probe.cpp
   src/cli/project.cpp
   src/cli/encode.cpp
 )
 target_link_libraries(dcpmaker PRIVATE dcp::verify dcp::input dcp::j2k nlohmann_json::nlohmann_json)
 target_compile_definitions(dcpmaker PRIVATE DCP_VERSION="${PROJECT_VERSION}" DCP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
+# macOS front end (gui/macos): `cmake --build --preset dev --target dcpmaker_app`
+# makes build/dev/DCPMaker.app around this dcpmaker.
+if(APPLE)
+  add_custom_target(dcpmaker_app
+    COMMAND ${PROJECT_SOURCE_DIR}/gui/macos/build_app.sh ${CMAKE_BINARY_DIR}
+    DEPENDS dcpmaker
+    USES_TERMINAL
+    COMMENT "Building DCPMaker.app")
+endif()
 
 foreach(t dcpcore dcpinput dcpj2k dcpsub dcpsec dcppkg dcpverify dcpmaker)
   if(MSVC)

@@ -2,10 +2,11 @@
 //
 //   dcpmaker new <project.json> --title TEXT [options]
 //   dcpmaker add <project.json> video|sequence|audio|subtitle|marker ...
-//   dcpmaker encode <project.json> [--threads N] [--force]
+//   dcpmaker encode <project.json> [--threads N] [--force] [--progress]
 //   dcpmaker package <project.json> [--keystore DIR] [--unsigned]
 //   dcpmaker verify <dcp-folder> [--json F] [--html F] [--clairmeta] ...
 //   dcpmaker cert init|show|backup|restore
+//   dcpmaker probe <file> [--font FILE]
 //   dcpmaker version
 //
 // Exit status: 0 success, 1 failure (or verification errors), 2 usage error.
@@ -32,6 +33,7 @@
 #include "dcp/security/certificate.hpp"
 #include "dcp/verify/verifier.hpp"
 #include "encode.hpp"
+#include "probe.hpp"
 #include "project.hpp"
 
 extern char** environ;
@@ -61,7 +63,7 @@ const char* kUsage = R"(usage: dcpmaker <command> [arguments]
   add <project.json> audio <file> [--map L,R,C,LFE,Ls,Rs] [--stream N]
   add <project.json> subtitle <file.srt> --language TAG --font FILE [--offset N] [--size N]
   add <project.json> marker <LABEL> <frame>
-  encode <project.json> [--threads N] [--force]
+  encode <project.json> [--threads N] [--force] [--progress]
   package <project.json> [--keystore DIR] [--unsigned]
   verify <dcp-folder> [--json FILE] [--html FILE] [--schemas DIR] [--no-hashes] [--no-picture]
                       [--no-sound] [--frame-step N] [--clairmeta] [--python EXE] [--quiet]
@@ -69,6 +71,7 @@ const char* kUsage = R"(usage: dcpmaker <command> [arguments]
   cert show [--keystore DIR]
   cert backup <folder> [--keystore DIR]
   cert restore <folder> [--keystore DIR]
+  probe <file> [--font FILE]   (JSON: movie/audio, .srt with font coverage, .ttf)
   version
 
 Environment: DCPMAKER_KEYSTORE (signing keystore folder), DCPMAKER_KEY_PASSPHRASE
@@ -337,13 +340,19 @@ int cmd_add(int argc, char** argv) {
 }
 
 int cmd_encode(int argc, char** argv) {
-  const Args a = parse_args(argc, argv, 2, {"threads"}, {"force"});
+  const Args a = parse_args(argc, argv, 2, {"threads"}, {"force", "progress"});
   need(a, 1, "dcpmaker encode <project.json>");
   const Project p = load_project(a.pos[0]);
   EncodeOptions o;
   o.threads = static_cast<unsigned>(a.integer("threads", 0));
   o.force = a.flag("force");
   o.log = [](const std::string& s) { std::cerr << s << "\n"; };
+  if (a.flag("progress")) {
+    // One line per update on stdout, for front ends: "progress <phase> <done> <total>" (total -1 = unknown).
+    o.progress = [](const std::string& phase, std::int64_t done, std::int64_t total) {
+      std::cout << "progress " << phase << " " << done << " " << total << std::endl;
+    };
+  }
   std::vector<Finding> findings;
   const EncodedTracks t = encode_project(p, o, findings);
   print_findings(findings);
@@ -502,6 +511,15 @@ int cmd_cert(int argc, char** argv) {
   throw Usage("dcpmaker cert init|show|backup|restore");
 }
 
+int cmd_probe(int argc, char** argv) {
+  const Args a = parse_args(argc, argv, 2, {"font"}, {});
+  need(a, 1, "dcpmaker probe <file> [--font FILE]");
+  std::optional<fs::path> font;
+  if (a.has("font")) font = fs::path(a.get("font"));
+  std::cout << probe_file(a.pos[0], font).dump(2, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+  return 0;
+}
+
 int cmd_version() {
   const auto ff = dcp::input::ffmpeg_build_info();
   std::cout << "dcpmaker " << DCP_VERSION << "\nFFmpeg " << ff.version << " (" << ff.license << ")\n";
@@ -524,6 +542,7 @@ int main(int argc, char** argv) {
     if (cmd == "package") return cmd_package(argc, argv);
     if (cmd == "verify") return cmd_verify(argc, argv);
     if (cmd == "cert") return cmd_cert(argc, argv);
+    if (cmd == "probe") return cmd_probe(argc, argv);
     if (cmd == "version" || cmd == "--version") return cmd_version();
     if (cmd == "help" || cmd == "--help" || cmd == "-h") {
       std::cout << kUsage;

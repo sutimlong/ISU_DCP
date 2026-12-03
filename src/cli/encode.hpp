@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -13,6 +14,9 @@ struct EncodeOptions {
   unsigned threads = 0;  // 0 = all cores
   bool force = false;    // replace dcpmaker's own files in a non-empty output folder
   std::function<void(const std::string&)> log;
+  // Called with a phase ("picture", "sound", "subtitles"), units done and
+  // the expected total (-1 if unknown); at most a few times a second.
+  std::function<void(const std::string& phase, std::int64_t done, std::int64_t total)> progress;
 };
 
 // Decodes the project's video/audio/subtitles and writes the reel track

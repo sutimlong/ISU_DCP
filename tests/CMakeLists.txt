@@ -75,3 +75,16 @@ add_test(NAME cli_e2e
   COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/cli/cli_e2e.py
           $<TARGET_FILE:dcpmaker> ${CMAKE_CURRENT_BINARY_DIR}/cli_out ${DCP_TEST_FONT_DIR})
 set_tests_properties(cli_e2e PROPERTIES FIXTURES_REQUIRED test_fonts TIMEOUT 1200)
+
+# macOS front end: Swift tests of DCPMakerKit (project file, CLI runner, reports)
+# against this dcpmaker.
+if(APPLE)
+  find_program(SWIFT_EXECUTABLE swift)
+  if(SWIFT_EXECUTABLE)
+    add_test(NAME gui_macos_kit
+      COMMAND ${SWIFT_EXECUTABLE} test --package-path ${PROJECT_SOURCE_DIR}/gui/macos
+              --scratch-path ${CMAKE_CURRENT_BINARY_DIR}/gui_swift)
+    set_tests_properties(gui_macos_kit PROPERTIES
+      ENVIRONMENT "DCPMAKER_PATH=$<TARGET_FILE:dcpmaker>" TIMEOUT 900 LABELS gui)
+  endif()
+endif()

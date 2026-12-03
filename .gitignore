@@ -6,3 +6,6 @@ compile_commands.json
 __pycache__/
 .DS_Store
 schemas/
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/

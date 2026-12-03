@@ -21,7 +21,7 @@
 |---|---|---|
 | 授權模式 | **閉源/可商用：只用 BSD 類元件**（asdcplib + OpenJPEG），不連結 libdcp / DCP-o-matic 程式碼，只參考其行為 | 開源 GPL：可直接使用 libdcp |
 | 核心語言 | **C++20 + CMake** | Rust（以 FFI 綁 asdcplib） |
-| 介面 | **先 CLI，後 GUI（Qt 6）** | 只做 CLI；Web 前端 |
+| 介面 | **先 CLI，後 GUI**：macOS 用 SwiftUI 原生 App（只呼叫 CLI，見 §3「macOS GUI」）；Linux / Windows 用 Qt 6（階段 3） | 只做 CLI；Web 前端；全平台 Qt |
 | 專案檔格式 | **JSON** | YAML |
 | 目標平台 | **Linux 優先，再支援 Windows / macOS** | 單一平台 |
 | JPEG 2000 編碼器 | **OpenJPEG（預設）**，保留抽象介面接 Kakadu / Grok / nvJPEG2000 | — |
@@ -33,7 +33,7 @@
 
 ```
 ┌──────────────────────────────────────────────┐
-│  介面層：CLI（批次/算圖農場） / Qt GUI / JSON 專案檔 │
+│  介面層：CLI（批次/算圖農場） / macOS SwiftUI App / Qt GUI / JSON 專案檔 │
 ├──────────────────────────────────────────────┤
 │  1. 輸入/解碼層   FFmpeg(libav*)、OpenImageIO/OpenEXR、字幕解析器 │
 │  2. 影像處理層    縮放、補黑、影格率轉換、色彩管理、XYZ 量化、燒入字幕 │
@@ -194,7 +194,16 @@
 **驗收**：24 fps 2K Flat 與 Scope 各一支、5.1 + 中文字幕的 2 分鐘測試片；內建驗證器與 ClairMeta 零 Error；DCP-o-matic Player 或 easyDCP Player 正常播放、字幕正確。
 
 ### 階段 2：加密/KDM/DKDM、影院證書庫、VF、48 fps 3D、4K、IAB、Interop、交付 Preset、ext3 寫碟
-### 階段 3：HFR、HDR、手語/Motion Data、GPU 編碼、Leq(m) 報告、J2K 預覽、DCP 合併與再編輯、Qt GUI、Windows/macOS 寫碟
+### 階段 3：HFR、HDR、手語/Motion Data、GPU 編碼、Leq(m) 報告、J2K 預覽、DCP 合併與再編輯、Linux/Windows GUI（Qt 6）、Windows/macOS 寫碟
+
+### macOS GUI（提前完成，`gui/macos`）
+SwiftUI 原生 App（macOS 14 以上），所有工作都交給 `dcpmaker` CLI，App 本身不連結任何 DCP 程式庫：
+- **畫面**：歡迎視窗（新增／開啟／驗證、最近的專案）；專案視窗以側邊欄分頁：總覽（準備項目清單）、影片設定、影像、聲音、字幕、標記、製作 DCP（逐步進度與記錄）、驗證報告；「驗證 DCP 資料夾」視窗；設定（一般／簽章／驗證）。
+- **專案檔**：與 CLI 同一份 JSON（`docs/project.schema.json`），新專案副檔名 `.dcpmaker`（UTI `tw.edu.isu.dcpmaker.project`，符合 public.json），`.json` 專案也能開；自動儲存（400 ms）、原子寫入；素材在專案資料夾內時存相對路徑。
+- **App ↔ CLI 介面**：`dcpmaker probe <檔案> [--font F]` 輸出 JSON（影片／聲音／SRT／字型）；`encode --progress` 在 stdout 輸出 `progress <picture|sound|subtitles> <done> <total>`（total −1 = 未知）；`verify --json --html` 寫報告到專案旁的 `<名稱>.verify.json/.html`。
+- **簽章密語**：存在「鑰匙圈」（service `tw.edu.isu.dcpmaker.keystore`，account = 金鑰庫路徑），以 `DCPMAKER_KEY_PASSPHRASE` 環境變數交給 CLI，不寫入專案檔。
+- **建置**：`cmake --build --preset dev --target dcpmaker_app` → `build/dev/DCPMaker.app`（`gui/macos/build_app.sh`；CLI 與 asdcp-info 放 `Contents/Helpers`，schema 與 ClairMeta 腳本放 `Contents/share/dcpmaker`；ad-hoc 簽章）。CLI 仍連結 Homebrew 的 GPL FFmpeg → 只是開發用 bundle，不可散布。
+- **測試**：`gui_macos_kit`（ctest，Swift 單元測試：專案檔來回與 schema 一致、畫面配置與 C++ `place` 相同、時間碼、進度行、報告與 probe 解碼、CLI 定位與執行）；`DCPMaker --build-check <專案>` 以與按鈕相同的流程無視窗製作並驗證；`DCPMaker --snapshot <資料夾> [--project <專案>]` 把每個畫面以淺色／深色輸出成 PNG。
 
 ---
 
@@ -238,3 +247,5 @@
 - MainMarkers 的 Label 沒有 scope 屬性時只能用 ST 429-7:2006 §8.3.1 Table 4 的 12 個值（FFOC/LFOC/FFTC/LFTC/FFOI/LFOI/FFEC/LFEC/FFOB/LFOB/FFMC/LFMC）
 - 簽章金鑰庫備份就是整個資料夾的複本；私鑰只有在設了密語時才以 PKCS#8 + AES-256-CBC 加密，沒有密語的備份等於明文私鑰
 - DCP-o-matic（libdcp）的字幕每行 52 / 79「字元」上限看來是以 UTF-8 位元組計：19 個中文字（57 位元組）就會出現「more than 52 characters」警告 → 內建驗證器照字元數算（SUB-LINE-LENGTH），中文每行超過 17 字時預期 DCP-o-matic 會有這個警告；可列為 CJK 交付 preset 候選
+- APFS 預設不分大小寫：把 CLI 放進 `DCPMaker.app/Contents/MacOS/dcpmaker` 會直接覆蓋 App 本身的 `DCPMaker` 執行檔 → CLI 放 `Contents/Helpers`，App 找 CLI 時也排除自己（以 inode 比對）
+- SF Symbols 的授權不允許用在 App 圖示 → 圖示以 Core Graphics 自繪（`gui/macos/make_icon.swift`）；介面內使用 SF Symbols 沒問題

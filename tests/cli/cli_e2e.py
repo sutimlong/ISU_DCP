@@ -112,7 +112,21 @@ def main():
     with open(project, "w", encoding="utf-8") as f:
         json.dump(p, f, indent=2)
 
-    run(dcpmaker, "encode", project, env=env)
+    m = json.loads(run(dcpmaker, "probe", media, env=env).stdout)
+    assert m["kind"] == "media" and m["video"]["width"] == 1920 and m["video"]["frame_rate"] == [24, 1], m
+    assert m["video"]["frame_count"] == SECONDS * 24 and m["audio"]["channels"] == 6, m
+    s = json.loads(run(dcpmaker, "probe", os.path.join(out, "zh.srt"), "--font",
+                       os.path.join(fonts, "dcp_test_cjk.ttf"), env=env).stdout)["subtitle"]
+    assert s["cues"] == 2 and s["first_ms"] == 6000 and s["last_ms"] == 9500 and s["font"]["missing_count"] == 0, s
+    f = json.loads(run(dcpmaker, "probe", os.path.join(fonts, "dcp_test_cjk.ttf"), env=env).stdout)
+    assert f["kind"] == "font" and f["font"]["glyphs"] > 0, f
+    run(dcpmaker, "probe", os.path.join(out, "nothing.mov"), env=env, expect=1)
+
+    enc = run(dcpmaker, "encode", project, "--progress", env=env).stdout.splitlines()
+    steps = [l.split() for l in enc if l.startswith("progress ")]
+    assert ["progress", "picture", "0", str(SECONDS * 24)] in steps, steps[:3]
+    assert ["progress", "picture", str(SECONDS * 24), str(SECONDS * 24)] in steps, steps[-4:]
+    assert ["progress", "sound", "1", "1"] in steps and ["progress", "subtitles", "1", "1"] in steps, steps
     run(dcpmaker, "encode", project, env=env, expect=1)  # output folder not empty
     run(dcpmaker, "package", project, env=env)
     run(dcpmaker, "package", project, env=env)  # packaging again replaces the documents

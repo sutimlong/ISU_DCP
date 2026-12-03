@@ -37,6 +37,10 @@ void log(const EncodeOptions& o, const std::string& s) {
   if (o.log) o.log(s);
 }
 
+void progress(const EncodeOptions& o, const char* phase, std::int64_t done, std::int64_t total) {
+  if (o.progress) o.progress(phase, done, total);
+}
+
 void throw_errors(const std::vector<Finding>& f, const std::string& what) {
   std::string msg;
   for (const auto& x : f) {
@@ -248,6 +252,11 @@ EncodedTracks encode_project(const Project& p, const EncodeOptions& o, std::vect
   std::int64_t in_reel = 0, written = 0, decoded = 0;
   auto start = std::chrono::steady_clock::now();
   auto last_log = start;
+  auto last_progress = start;
+  // Expected picture frames: the container's count (may be approximate) or the limit.
+  std::int64_t expected = vi.frame_count ? *vi.frame_count : -1;
+  if (p.max_frames) expected = expected < 0 ? *p.max_frames : std::min(expected, *p.max_frames);
+  progress(o, "picture", 0, expected);
   auto write_one = [&] {
     const std::vector<std::uint8_t> cs = inflight.front().get();
     inflight.pop_front();
@@ -262,6 +271,10 @@ EncodedTracks encode_project(const Project& p, const EncodeOptions& o, std::vect
       in_reel = 0;
     }
     const auto now = std::chrono::steady_clock::now();
+    if (now - last_progress > std::chrono::milliseconds(250)) {
+      progress(o, "picture", written, std::max(expected, written));
+      last_progress = now;
+    }
     if (now - last_log > std::chrono::seconds(2)) {
       const double secs = std::chrono::duration<double>(now - start).count();
       std::ostringstream m;
@@ -293,7 +306,9 @@ EncodedTracks encode_project(const Project& p, const EncodeOptions& o, std::vect
     durations.push_back(pic.duration);
     total += pic.duration;
   }
+  progress(o, "picture", total, total);
   log(o, "picture: " + std::to_string(total) + " frames in " + std::to_string(pictures.size()) + " reel(s)");
+  progress(o, "sound", 0, 1);
 
   // --- sound --------------------------------------------------------------------
   // One render over the whole programme, cut into reels in the sink: the
@@ -331,11 +346,13 @@ EncodedTracks encode_project(const Project& p, const EncodeOptions& o, std::vect
     }
   }
   log(o, "sound: " + std::to_string(rep.edit_units) + " edit units");
+  progress(o, "sound", 1, 1);
 
   // --- subtitles -------------------------------------------------------------------
   std::vector<std::optional<pkg::TrackFile>> subtitles(pictures.size());
   std::string sub_language;
   if (!p.subtitles.empty()) {
+    progress(o, "subtitles", 0, 1);
     const SubtitleInput& s = p.subtitles.front();
     sub_language = s.language;
     if (!sub::is_wellformed_language_tag(s.language)) throw Error("subtitle language '" + s.language + "' is not an RFC 5646 tag");
@@ -414,6 +431,7 @@ EncodedTracks encode_project(const Project& p, const EncodeOptions& o, std::vect
                            t.output, "sub");
     }
     log(o, "subtitles: " + std::to_string(track.cues.size()) + " cues, font subset " + std::to_string(subset.size()) + " bytes");
+    progress(o, "subtitles", 1, 1);
   }
 
   for (std::size_t i = 0; i < pictures.size(); ++i) {
