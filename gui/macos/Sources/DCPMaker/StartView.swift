@@ -2,10 +2,10 @@ import AppKit
 import DCPMakerKit
 import SwiftUI
 
-/// The first window: new / open / verify on the left, recent projects on the right.
-struct WelcomeView: View {
-  @Environment(\.openWindow) private var openWindow
-  @Environment(\.dismissWindow) private var dismissWindow
+/// What the window shows before a project is open: new / open / verify on
+/// the left, recent projects on the right. Choosing anything continues in
+/// this same window.
+struct StartView: View {
   @State private var recent = RecentProjects.shared
   @State private var selection: URL?
   @State private var cliVersion: String?
@@ -15,13 +15,18 @@ struct WelcomeView: View {
   var body: some View {
     HStack(spacing: 0) {
       left
-        .frame(width: 470)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.background)
+      Divider()
       recentList
-        .frame(width: 300)
+        .frame(width: 320)
     }
-    .frame(height: 460)
-    .ignoresSafeArea()
-    .handlesOpenQueue()
+    .navigationTitle("DCPMaker")
+    .dropDestination(for: URL.self) { urls, _ in
+      guard let url = urls.first else { return false }
+      AppRouter.shared.open(url)
+      return true
+    } isTargeted: { dropTargeted = $0 }
     .task { await checkCLI() }
   }
 
@@ -29,31 +34,53 @@ struct WelcomeView: View {
 
   private var left: some View {
     VStack(spacing: 0) {
-      Spacer(minLength: 34)
+      Spacer(minLength: 30)
       Image(nsImage: NSApp.applicationIconImage)
         .resizable()
         .frame(width: 128, height: 128)
         .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
       Text("DCPMaker").font(.system(size: 34, weight: .bold)).padding(.top, 6)
       Text(versionLine).font(.callout).foregroundStyle(.secondary).padding(.top, 2)
-      Spacer(minLength: 26)
+
       VStack(spacing: 6) {
-        WelcomeAction(symbol: "plus.square", title: "建立新專案", detail: "從影片、聲音與字幕製作 SMPTE DCP") {
-          ProjectFiles.create { open($0) }
+        StartAction(symbol: "plus.square", title: "建立新專案", detail: "一步一步，從影片、聲音與字幕製作 SMPTE DCP") {
+          ProjectFiles.create { AppRouter.shared.open($0) }
         }
-        WelcomeAction(symbol: "folder", title: "開啟專案…", detail: "開啟 .dcpmaker 或 dcpmaker 的 JSON 專案") {
-          ProjectFiles.open { open($0) }
+        StartAction(symbol: "folder", title: "開啟專案…", detail: "接著做之前的 .dcpmaker 專案") {
+          ProjectFiles.open { AppRouter.shared.open($0) }
         }
-        WelcomeAction(symbol: "checkmark.seal", title: "驗證 DCP 資料夾…", detail: "依 SMPTE Bv2.1 檢查任何 DCP") {
-          ProjectFiles.chooseDCP { openWindow(id: "verify", value: $0) }
+        StartAction(symbol: "checkmark.seal", title: "驗證 DCP 資料夾…", detail: "依 SMPTE Bv2.1 檢查任何 DCP") {
+          ProjectFiles.chooseDCP { AppRouter.shared.open($0) }
         }
       }
-      .padding(.horizontal, 56)
+      .frame(maxWidth: 400)
+      .padding(.top, 30)
+
+      flowStrip.padding(.top, 34)
       Spacer(minLength: 20)
       footer.padding(.bottom, 16)
     }
-    .frame(maxHeight: .infinity)
-    .background(.background)
+    .padding(.horizontal, 40)
+  }
+
+  /// The road ahead, so the steps are no surprise.
+  private var flowStrip: some View {
+    HStack(spacing: 6) {
+      ForEach(FlowStep.allCases) { step in
+        HStack(spacing: 5) {
+          Text(verbatim: "\(step.number)")
+            .font(.caption2.weight(.bold))
+            .frame(width: 16, height: 16)
+            .background(Circle().fill(Color.primary.opacity(0.08)))
+          Text(step.title).font(.caption)
+        }
+        .foregroundStyle(.secondary)
+        if step != FlowStep.allCases.last {
+          Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
+        }
+      }
+    }
+    .fixedSize()
   }
 
   private var versionLine: String {
@@ -78,7 +105,13 @@ struct WelcomeView: View {
   // MARK: Recent
 
   private var recentList: some View {
-    Group {
+    VStack(alignment: .leading, spacing: 0) {
+      Text("最近的專案")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 6)
       if recent.existing.isEmpty {
         VStack(spacing: 8) {
           Image(systemName: "clock").font(.system(size: 28, weight: .light)).foregroundStyle(.tertiary)
@@ -94,30 +127,18 @@ struct WelcomeView: View {
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: URL.self) { urls in
           if let url = urls.first {
-            Button("開啟") { open(url) }
+            Button("開啟") { AppRouter.shared.open(url) }
             Button("在 Finder 中顯示") { ProjectFiles.reveal(url) }
             Divider()
             Button("從列表移除") { recent.remove(url) }
           }
         } primaryAction: { urls in
-          if let url = urls.first { open(url) }
+          if let url = urls.first { AppRouter.shared.open(url) }
         }
-        .padding(.top, 28)
       }
     }
+    .frame(maxHeight: .infinity)
     .background(dropTargeted ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(.regularMaterial))
-    .dropDestination(for: URL.self) { urls, _ in
-      for url in urls { OpenQueue.shared.pending.append(url) }
-      return !urls.isEmpty
-    } isTargeted: { dropTargeted = $0 }
-  }
-
-  // MARK: Actions
-
-  private func open(_ url: URL) {
-    RecentProjects.shared.note(url)
-    openWindow(id: "project", value: url)
-    dismissWindow(id: "welcome")
   }
 
   private func checkCLI() async {
@@ -133,7 +154,7 @@ struct WelcomeView: View {
   }
 }
 
-private struct WelcomeAction: View {
+private struct StartAction: View {
   let symbol: String
   let title: String
   let detail: String
@@ -178,38 +199,5 @@ private struct RecentRow: View {
     }
     .padding(.vertical, 3)
     .help(url.path)
-  }
-}
-
-// MARK: - Files from Finder
-
-extension View {
-  /// Opens projects (and DCP folders) that Finder or a drop handed to the app.
-  func handlesOpenQueue() -> some View { modifier(OpenQueueHandler()) }
-}
-
-private struct OpenQueueHandler: ViewModifier {
-  @Environment(\.openWindow) private var openWindow
-
-  func body(content: Content) -> some View {
-    content
-      .onAppear(perform: drain)
-      .onChange(of: OpenQueue.shared.pending) { _, _ in drain() }
-  }
-
-  private func drain() {
-    while let url = OpenQueue.shared.take() {
-      if OpenQueue.isDCPFolder(url) {
-        openWindow(id: "verify", value: url)
-      } else if (try? Project.load(from: url)) != nil {
-        RecentProjects.shared.note(url)
-        openWindow(id: "project", value: url)
-      } else {
-        let alert = NSAlert()
-        alert.messageText = "無法開啟「\(url.lastPathComponent)」"
-        alert.informativeText = "這不是 DCPMaker 專案，也不是含有 ASSETMAP.xml 的 DCP 資料夾。"
-        alert.runModal()
-      }
-    }
   }
 }

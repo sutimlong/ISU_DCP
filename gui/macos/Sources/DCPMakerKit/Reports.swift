@@ -96,6 +96,23 @@ public struct ProbeResult: Decodable, Equatable, Sendable {
   }
 }
 
+/// `dcpmaker frame` output (src/cli/frame.cpp): where one source frame was written.
+public struct FrameShot: Decodable, Equatable, Sendable {
+  public var file: String
+  public var index: Int
+  public var width: Int
+  public var height: Int
+  public var out: String
+
+  public init(file: String, index: Int, width: Int, height: Int, out: String) {
+    self.file = file
+    self.index = index
+    self.width = width
+    self.height = height
+    self.out = out
+  }
+}
+
 /// `dcpmaker verify --json` (src/verify/report.cpp).
 public struct VerifyReport: Decodable, Equatable, Sendable {
   public var dcp: String

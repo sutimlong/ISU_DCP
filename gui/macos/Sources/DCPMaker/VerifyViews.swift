@@ -27,12 +27,16 @@ struct VerifyResultsView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      header
-        .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .padding(.bottom, 14)
-      Divider()
+      // Before the first run there is nothing to summarise: the page says so once.
+      if model.isRunning || model.report != nil || model.error != nil {
+        header
+          .padding(.horizontal, 24)
+          .padding(.top, 20)
+          .padding(.bottom, 14)
+        Divider()
+      }
       content
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .searchable(text: $search, placement: .toolbar, prompt: "搜尋規則或說明")
   }
@@ -162,11 +166,12 @@ struct VerifyResultsView: View {
       }
     } else {
       ContentUnavailableView {
-        Label("尚未驗證", systemImage: "checkmark.seal")
+        Label(model.error == nil ? "尚未驗證" : "沒有驗證報告", systemImage: "checkmark.seal")
       } description: {
-        Text("驗證會依 SMPTE Bv2.1 檢查 ASSETMAP、PKL、CPL、簽章、MXF 與字幕。")
+        Text(dcp == nil ? "還沒有做好的 DCP。回到上一步製作，完成後會自動驗證。"
+                        : "驗證會依 SMPTE Bv2.1 檢查 ASSETMAP、PKL、CPL、簽章、MXF 與字幕。")
       } actions: {
-        Button("立即驗證", action: rerun).disabled(dcp == nil)
+        if dcp != nil { Button("立即驗證", action: rerun) }
       }
     }
   }
@@ -214,7 +219,7 @@ struct VerifyResultsView: View {
   }
 }
 
-/// "驗證報告" page of a project window.
+/// 步驟 7：驗證, for the DCP the project made.
 struct ProjectVerifyPage: View {
   let store: ProjectStore
 
@@ -226,28 +231,25 @@ struct ProjectVerifyPage: View {
   }
 }
 
-/// A window for any DCP folder (File > 驗證 DCP 資料夾…).
-struct VerifyWindow: View {
-  let dcp: URL
-  @State private var model = VerifyModel(reportBase: nil)
-  @State private var started = false
+/// Any DCP folder (File > 驗證 DCP 資料夾…), checked in the main window.
+struct DCPCheckView: View {
+  let check: DCPCheck
 
   var body: some View {
-    VerifyResultsView(model: model, dcp: dcp) {
-      Task { await model.run(dcp: dcp) }
+    VerifyResultsView(model: check.model, dcp: check.url) {
+      Task { await check.model.run(dcp: check.url) }
     }
-    .frame(minWidth: 760, minHeight: 480)
-    .navigationTitle(dcp.lastPathComponent)
+    .navigationTitle(check.url.lastPathComponent)
     .navigationSubtitle("驗證 DCP")
     .toolbar {
+      ToolbarItem(placement: .navigation) {
+        Button { AppRouter.shared.showStart() } label: { Label("開始畫面", systemImage: "chevron.backward") }
+          .help("回到開始畫面")
+      }
       ToolbarItem(placement: .primaryAction) {
-        Button { ProjectFiles.reveal(dcp) } label: { Label("在 Finder 中顯示", systemImage: "folder") }
+        Button { ProjectFiles.reveal(check.url) } label: { Label("在 Finder 中顯示", systemImage: "folder") }
       }
     }
-    .task {
-      guard !started else { return }
-      started = true
-      await model.run(dcp: dcp)
-    }
+    .task { await check.runOnce() }
   }
 }

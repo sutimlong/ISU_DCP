@@ -132,50 +132,6 @@ struct StatusDot: View {
   }
 }
 
-/// Picture position in the container, drawn to scale.
-struct FramingPreview: View {
-  let container: String
-  let source: (width: Int, height: Int)?
-  let sar: Double
-  let fit: String
-
-  var body: some View {
-    let (cw, ch) = Vocabulary.containerSize(container)
-    let p = source.map { Framing.place(sourceWidth: $0.width, sourceHeight: $0.height, sar: sar, container: container, fit: fit) }
-    VStack(alignment: .leading, spacing: 8) {
-      GeometryReader { geo in
-        let scale = min(geo.size.width / CGFloat(cw), geo.size.height / CGFloat(ch))
-        let w = CGFloat(cw) * scale, h = CGFloat(ch) * scale
-        ZStack {
-          RoundedRectangle(cornerRadius: 4).fill(Color.black)
-          if let p {
-            RoundedRectangle(cornerRadius: 2)
-              .fill(LinearGradient(colors: [Color(red: 0.36, green: 0.45, blue: 0.95), Color(red: 0.85, green: 0.42, blue: 0.62)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
-              .frame(width: CGFloat(p.width) * scale, height: CGFloat(p.height) * scale)
-              .overlay(Image(systemName: "photo").foregroundStyle(.white.opacity(0.8)))
-          } else {
-            Text("加入影像後顯示畫面配置").font(.caption).foregroundStyle(.white.opacity(0.6))
-          }
-        }
-        .frame(width: w, height: h)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      }
-      .frame(height: 120)
-      if let p, let s = source {
-        Text(describe(p, source: s, cw: cw, ch: ch)).font(.caption).foregroundStyle(.secondary)
-      }
-    }
-  }
-
-  private func describe(_ p: Framing.Placement, source: (width: Int, height: Int), cw: Int, ch: Int) -> String {
-    if p.cropped { return "來源 \(source.width) × \(source.height) 會裁切以填滿 \(cw) × \(ch)" }
-    if p.width == cw && p.height == ch { return "來源 \(source.width) × \(source.height) 完整填滿 \(cw) × \(ch)" }
-    if p.width < cw { return "畫面 \(p.width) × \(p.height)，左右各留 \((cw - p.width) / 2) 像素黑邊" }
-    return "畫面 \(p.width) × \(p.height)，上下各留 \((ch - p.height) / 2) 像素黑邊"
-  }
-}
-
 /// RFC 5646 tag field with a menu of common languages.
 struct LanguageField: View {
   let title: String
@@ -217,28 +173,6 @@ struct FormNote: View {
       .multilineTextAlignment(.leading)
       .frame(maxWidth: .infinity, alignment: .leading)
       .fixedSize(horizontal: false, vertical: true)
-  }
-}
-
-/// A section heading for pages that are not a single Form.
-struct PageHeader: View {
-  let title: String
-  let subtitle: String
-  let symbol: String
-  let tint: Color
-  var body: some View {
-    HStack(spacing: 14) {
-      ZStack {
-        RoundedRectangle(cornerRadius: 11, style: .continuous).fill(tint.gradient)
-        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
-      }
-      .frame(width: 48, height: 48)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(title).font(.title2.weight(.semibold))
-        Text(subtitle).font(.callout).foregroundStyle(.secondary)
-      }
-      Spacer()
-    }
   }
 }
 

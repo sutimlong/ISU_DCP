@@ -8,27 +8,15 @@ struct DCPMakerApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
   var body: some Scene {
-    Window("歡迎使用 DCPMaker", id: "welcome") {
-      WelcomeView()
+    // One window for everything: the start screen, the steps of a project
+    // and the check of a DCP folder all happen in it.
+    Window("DCPMaker", id: "main") {
+      RootView()
     }
-    .windowStyle(.hiddenTitleBar)
-    .windowResizability(.contentSize)
+    .defaultSize(width: 1180, height: 800)
+    .windowResizability(.contentMinSize)
     .defaultPosition(.center)
     .commands { AppCommands() }
-
-    WindowGroup("專案", id: "project", for: URL.self) { $url in
-      if let url {
-        ProjectWindow(url: url)
-      }
-    }
-    .defaultSize(width: 1180, height: 780)
-
-    WindowGroup("驗證 DCP", id: "verify", for: URL.self) { $url in
-      if let url {
-        VerifyWindow(dcp: url)
-      }
-    }
-    .defaultSize(width: 980, height: 680)
 
     Settings {
       SettingsView()
@@ -39,63 +27,182 @@ struct DCPMakerApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     let args = CommandLine.arguments
-    if let i = args.firstIndex(of: "--build-check"), i + 1 < args.count {
+    func value(_ flag: String) -> String? {
+      args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+    }
+    if let project = value("--build-check") {
       Task { @MainActor in
         for w in NSApp.windows { w.orderOut(nil) }
-        exit(await BuildCheck.run(URL(fileURLWithPath: args[i + 1])))
+        exit(await BuildCheck.run(URL(fileURLWithPath: project)))
       }
-      return
-    }
-    if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+    } else if let file = value("--preview-check") {
       Task { @MainActor in
-        await Snapshot.render(into: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        for w in NSApp.windows { w.orderOut(nil) }
+        exit(await PreviewCheck.run(URL(fileURLWithPath: file), stills: args.contains("--stills")))
+      }
+    } else if let dir = value("--snapshot") {
+      Task { @MainActor in
+        await Snapshot.render(into: URL(fileURLWithPath: dir))
         NSApp.terminate(nil)
       }
     }
   }
 
-  /// Finder: double-click on a .dcpmaker file, or a file dropped on the Dock icon.
+  /// Finder: double-click on a .dcpmaker file, or something dropped on the Dock icon.
   func application(_ application: NSApplication, open urls: [URL]) {
     Task { @MainActor in
-      for url in urls { OpenQueue.shared.pending.append(url) }
+      if let url = urls.last { AppRouter.shared.open(url) }
     }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+  /// dcpmaker must not keep encoding after the app is gone.
+  func applicationWillTerminate(_ notification: Notification) {
+    MainActor.assumeIsolated { AppRouter.shared.project?.cancelBuild() }
+  }
 }
 
-/// File > 新增專案… / 開啟專案… / 驗證 DCP 資料夾…
+/// File > 新增專案… / 開啟專案… / 驗證 DCP 資料夾… / 回到開始畫面
 struct AppCommands: Commands {
-  @Environment(\.openWindow) private var openWindow
-
   var body: some Commands {
     CommandGroup(replacing: .newItem) {
-      Button("新增專案…") { ProjectFiles.create { openWindow(id: "project", value: $0) } }
+      Button("新增專案…") { ProjectFiles.create { AppRouter.shared.open($0) } }
         .keyboardShortcut("n")
-      Button("開啟專案…") { ProjectFiles.open { openWindow(id: "project", value: $0) } }
+      Button("開啟專案…") { ProjectFiles.open { AppRouter.shared.open($0) } }
         .keyboardShortcut("o")
       Divider()
-      Button("驗證 DCP 資料夾…") { ProjectFiles.chooseDCP { openWindow(id: "verify", value: $0) } }
+      Button("驗證 DCP 資料夾…") { ProjectFiles.chooseDCP { AppRouter.shared.open($0) } }
         .keyboardShortcut("v", modifiers: [.command, .shift])
       Divider()
-      Button("歡迎視窗") { openWindow(id: "welcome") }
+      Button("回到開始畫面") { AppRouter.shared.showStart() }
         .keyboardShortcut("1", modifiers: [.command, .shift])
     }
   }
 }
 
-/// Files handed to the app by Finder, opened by whichever window sees them first.
-@MainActor @Observable
-final class OpenQueue {
-  static let shared = OpenQueue()
-  var pending: [URL] = []
+/// A DCP folder being checked on its own (not the output of the open project).
+@MainActor
+final class DCPCheck {
+  let url: URL
+  let model = VerifyModel(reportBase: nil)
+  private var started = false
 
-  func take() -> URL? { pending.isEmpty ? nil : pending.removeFirst() }
+  init(url: URL) { self.url = url }
+
+  func runOnce() async {
+    guard !started else { return }
+    started = true
+    await model.run(dcp: url)
+  }
+}
+
+/// What the one window shows. Opening a project, checking a DCP folder and
+/// going back to the start all replace its content: nothing opens a second
+/// window.
+@MainActor @Observable
+final class AppRouter {
+  static let shared = AppRouter()
+
+  enum Mode {
+    case start
+    case project(ProjectStore)
+    case check(DCPCheck)
+  }
+
+  private(set) var mode: Mode = .start
+  /// Brings the window back when it was closed (set by RootView).
+  @ObservationIgnored var showWindow: (() -> Void)?
+
+  var project: ProjectStore? {
+    if case .project(let s) = mode { return s }
+    return nil
+  }
 
   static func isDCPFolder(_ url: URL) -> Bool {
     var dir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &dir), dir.boolValue else { return false }
     return ["ASSETMAP.xml", "ASSETMAP"].contains { FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path) }
+  }
+
+  /// Opens a project file or a DCP folder, from a menu, the start screen, a drop or Finder.
+  func open(_ url: URL) {
+    showWindow?()
+    if let current = project, current.url.standardizedFileURL == url.standardizedFileURL { return }
+    let isDCP = AppRouter.isDCPFolder(url)
+    if !isDCP {
+      do {
+        _ = try Project.load(from: url)
+      } catch {
+        let alert = NSAlert()
+        alert.messageText = "無法開啟「\(url.lastPathComponent)」"
+        var dir: ObjCBool = false
+        let folder = FileManager.default.fileExists(atPath: url.path, isDirectory: &dir) && dir.boolValue
+        alert.informativeText = folder ? "這個資料夾沒有 ASSETMAP.xml，不是 DCP。" : error.localizedDescription
+        alert.runModal()
+        return
+      }
+    }
+    guard leaveCurrent() else { return }
+    if isDCP {
+      mode = .check(DCPCheck(url: url))
+    } else {
+      RecentProjects.shared.note(url)
+      mode = .project(ProjectStore(url: url))
+    }
+  }
+
+  func showStart() {
+    showWindow?()
+    guard leaveCurrent() else { return }
+    mode = .start
+  }
+
+  /// Saves and closes what is open. A running build is never dropped without asking.
+  private func leaveCurrent() -> Bool {
+    switch mode {
+    case .start:
+      return true
+    case .check(let check):
+      check.model.cancel()
+      return true
+    case .project(let store):
+      if store.isBuilding {
+        let alert = NSAlert()
+        alert.messageText = "正在製作 DCP"
+        alert.informativeText = "離開這個專案會停止製作，已編碼的部分下次要重新開始。"
+        alert.addButton(withTitle: "繼續製作")
+        alert.addButton(withTitle: "停止並離開")
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        store.cancelBuild()
+      }
+      store.close()
+      return true
+    }
+  }
+
+  /// `--snapshot` only: shows a state without the checks above.
+  func setForSnapshot(_ mode: Mode) { self.mode = mode }
+}
+
+/// The content of the window.
+struct RootView: View {
+  @State private var router = AppRouter.shared
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    Group {
+      switch router.mode {
+      case .start:
+        StartView()
+      case .project(let store):
+        ProjectFlowView(store: store).id(ObjectIdentifier(store))
+      case .check(let check):
+        DCPCheckView(check: check).id(ObjectIdentifier(check))
+      }
+    }
+    .frame(minWidth: 1000, minHeight: 680)
+    .onAppear { router.showWindow = { openWindow(id: "main") } }
   }
 }
 

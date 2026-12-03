@@ -42,8 +42,8 @@ struct PassphraseRequest: Identifiable {
   let answer: CheckedContinuation<(String, Bool)?, Never>
 }
 
-/// One open project window: the file, its autosave, source probes and the
-/// build / verify runs. All work goes through the dcpmaker CLI.
+/// The open project: the file, its autosave, source probes, the preview and
+/// the build / verify runs. All work goes through the dcpmaker CLI.
 @MainActor @Observable
 final class ProjectStore {
   let url: URL
@@ -80,6 +80,7 @@ final class ProjectStore {
   @ObservationIgnored private var pictureStart: Date?
 
   let verify: VerifyModel
+  let preview = PreviewModel()
 
   init(url: URL) {
     self.url = url
@@ -117,6 +118,28 @@ final class ProjectStore {
     Readiness.check(project, subtitleFontMissing: subtitleProbe.result?.subtitle?.font?.missingCount)
   }
 
+  // MARK: - Flow
+
+  func progress(of step: FlowStep) -> Flow.Progress {
+    Flow.progress(of: step, project: project, readiness: readiness)
+  }
+
+  /// The step a project opens at.
+  var landingStep: FlowStep {
+    Flow.landing(project: project, readiness: readiness, hasOutput: tracks != nil && verify.report != nil)
+  }
+
+  /// The last build in this session ran to the end.
+  var buildSucceeded: Bool {
+    !isBuilding && !steps.isEmpty && buildError == nil && steps.allSatisfy { $0.status == .done || $0.status == .skipped }
+  }
+
+  /// Leaving the project: write it out and let go of the picture.
+  func close() {
+    saveNow()
+    preview.close()
+  }
+
   // MARK: - Saving
 
   private func scheduleSave() {
@@ -145,9 +168,11 @@ final class ProjectStore {
   private func refreshProbes(old: Project?) {
     if old?.video != project.video {
       if let v = project.video, let path = v.path {
+        preview.prepare()
         probe(resolve(path), into: \.videoProbe)
       } else {
         videoProbe = .none
+        updatePreview()
       }
     }
     if old?.audio.first?.path != project.audio.first?.path {
@@ -169,10 +194,33 @@ final class ProjectStore {
         var args = ["probe", file.path]
         if let f = font { args += ["--font", f.path] }
         let r = try await cli.json(ProbeResult.self, args)
+        guard stillWanted(file, key) else { return }
         self[keyPath: key] = .ok(r)
       } catch {
+        guard stillWanted(file, key) else { return }
         self[keyPath: key] = .failed(error.localizedDescription)
       }
+      if key == \.videoProbe { updatePreview() }
+    }
+  }
+
+  /// False when the picture was replaced while its probe was running.
+  private func stillWanted(_ file: URL, _ key: ReferenceWritableKeyPath<ProjectStore, ProbeState>) -> Bool {
+    key != \.videoProbe || videoURL == file
+  }
+
+  /// Points the preview at the project's picture (after its probe, for a movie).
+  private func updatePreview() {
+    guard let v = project.video else {
+      preview.load(nil, video: nil)
+      return
+    }
+    if let pattern = v.sequence {
+      preview.load(PreviewSource(url: resolve(pattern), isSequence: true, sequenceRate: v.frameRate?.first ?? 24,
+                                 startNumber: v.startNumber ?? 0), video: nil)
+    } else if let path = v.path {
+      if case .loading = videoProbe { return }  // the probe's answer brings us back here
+      preview.load(PreviewSource(url: resolve(path)), video: videoProbe.result?.video)
     }
   }
 

@@ -198,12 +198,13 @@
 
 ### macOS GUI（提前完成，`gui/macos`）
 SwiftUI 原生 App（macOS 14 以上），所有工作都交給 `dcpmaker` CLI，App 本身不連結任何 DCP 程式庫：
-- **畫面**：歡迎視窗（新增／開啟／驗證、最近的專案）；專案視窗以側邊欄分頁：總覽（準備項目清單）、影片設定、影像、聲音、字幕、標記、製作 DCP（逐步進度與記錄）、驗證報告；「驗證 DCP 資料夾」視窗；設定（一般／簽章／驗證）。
+- **畫面（單一視窗、步驟化）**：整個 App 只有一個主視窗（另有系統慣例的「設定」⌘,），開始畫面 → 專案 → 驗證 DCP 資料夾都在同一個視窗內切換，不另開視窗。專案以七個固定順序的步驟進行：1 影像 → 2 聲音 → 3 字幕 → 4 影片資訊 → 5 標記 → 6 製作 → 7 驗證。左側步驟列顯示每一步的狀態（目前／完成／缺項目／可略過／製作進度）與一行摘要，可自由跳步；底部列固定為「上一步（⌘[）｜提示｜繼續・略過・製作 DCP・停止・查看驗證結果（⌘]）」，該步驟必要項目未齊時「繼續」停用並說明缺什麼。開啟專案時落在第一個還缺項目的步驟（都齊了 → 製作；已有成品 → 驗證）；製作成功後自動前進到驗證。畫幅／比例／影格率／色彩放在影像步驟（就在預覽旁），碼率／分段／輸出資料夾／簽章狀態放在製作步驟。步驟的判定邏輯在 `DCPMakerKit/Flow.swift`（有單元測試），畫面只負責呈現。
+- **預覽**：影像步驟與標記步驟內嵌預覽，畫面依 DCP 畫幅顯示（補黑邊或裁切後的樣子）。系統能播的檔案（ProRes／H.264／HEVC 的 MOV／MP4）用 AVFoundation 播放，可播放／暫停、逐格、拖曳（零容差 seek，格數精確）；其餘（MKV、FFV1、圖片序列…）改用 `dcpmaker frame` 逐格解碼成 PNG 顯示。來源第 N 格就是 DCP 第 N 格（dcpmaker 只改標影格率、不增減格），所以標記可直接「設為預覽目前的這一格」。預覽只用來看構圖與找位置，不做 XYZ 色彩轉換，不能拿來判斷顏色。
 - **專案檔**：與 CLI 同一份 JSON（`docs/project.schema.json`），新專案副檔名 `.dcpmaker`（UTI `tw.edu.isu.dcpmaker.project`，符合 public.json），`.json` 專案也能開；自動儲存（400 ms）、原子寫入；素材在專案資料夾內時存相對路徑。
-- **App ↔ CLI 介面**：`dcpmaker probe <檔案> [--font F]` 輸出 JSON（影片／聲音／SRT／字型）；`encode --progress` 在 stdout 輸出 `progress <picture|sound|subtitles> <done> <total>`（total −1 = 未知）；`verify --json --html` 寫報告到專案旁的 `<名稱>.verify.json/.html`。
+- **App ↔ CLI 介面**：`dcpmaker probe <檔案> [--font F]` 輸出 JSON（影片／聲音／SRT／字型）；`encode --progress` 在 stdout 輸出 `progress <picture|sound|subtitles> <done> <total>`（total −1 = 未知）；`verify --json --html` 寫報告到專案旁的 `<名稱>.verify.json/.html`；`dcpmaker frame <檔案|序列樣式> <格數> <out.png> [--width W] [--sequence --rate N --start-number N]` 解出單一來源影格（8-bit RGB PNG，依顯示寬高比縮放、不放大），stdout 輸出 JSON `{file,index,width,height,out}`，格數超過結尾時 exit 1。底層是 `VideoSource::seek(frame)`（下一次 `read()` 回傳指定格）。
 - **簽章密語**：存在「鑰匙圈」（service `tw.edu.isu.dcpmaker.keystore`，account = 金鑰庫路徑），以 `DCPMAKER_KEY_PASSPHRASE` 環境變數交給 CLI，不寫入專案檔。
 - **建置**：`cmake --build --preset dev --target dcpmaker_app` → `build/dev/DCPMaker.app`（`gui/macos/build_app.sh`；CLI 與 asdcp-info 放 `Contents/Helpers`，schema 與 ClairMeta 腳本放 `Contents/share/dcpmaker`；ad-hoc 簽章）。CLI 仍連結 Homebrew 的 GPL FFmpeg → 只是開發用 bundle，不可散布。
-- **測試**：`gui_macos_kit`（ctest，Swift 單元測試：專案檔來回與 schema 一致、畫面配置與 C++ `place` 相同、時間碼、進度行、報告與 probe 解碼、CLI 定位與執行）；`DCPMaker --build-check <專案>` 以與按鈕相同的流程無視窗製作並驗證；`DCPMaker --snapshot <資料夾> [--project <專案>]` 把每個畫面以淺色／深色輸出成 PNG。
+- **測試**：`gui_macos_kit`（ctest，Swift 單元測試：專案檔來回與 schema 一致、畫面配置與 C++ `place` 相同、時間碼、進度行、報告與 probe 解碼、CLI 定位與執行）；`DCPMaker --build-check <專案>` 以與按鈕相同的流程無視窗製作並驗證；`DCPMaker --preview-check <檔案|序列樣式> [--stills] [--start-number N]` 無視窗載入預覽並檢查跳格、播放、逐格的格數；`DCPMaker --snapshot <資料夾> [--project <專案>]` 把每個畫面以淺色／深色輸出成 PNG（每個步驟各一張）。步驟流程、預覽的格數／時間換算、圖片序列計數另有 Swift 單元測試（`FlowTests`）；C++ 端 `[seek]` 測試用長 GOP + B-frame + 23.976 的素材逐格比對，`cli_e2e` 檢查 `frame` 的輸出尺寸與錯誤碼。
 
 ---
 
@@ -249,3 +250,6 @@ SwiftUI 原生 App（macOS 14 以上），所有工作都交給 `dcpmaker` CLI�
 - DCP-o-matic（libdcp）的字幕每行 52 / 79「字元」上限看來是以 UTF-8 位元組計：19 個中文字（57 位元組）就會出現「more than 52 characters」警告 → 內建驗證器照字元數算（SUB-LINE-LENGTH），中文每行超過 17 字時預期 DCP-o-matic 會有這個警告；可列為 CJK 交付 preset 候選
 - APFS 預設不分大小寫：把 CLI 放進 `DCPMaker.app/Contents/MacOS/dcpmaker` 會直接覆蓋 App 本身的 `DCPMaker` 執行檔 → CLI 放 `Contents/Helpers`，App 找 CLI 時也排除自己（以 inode 比對）
 - SF Symbols 的授權不允許用在 App 圖示 → 圖示以 Core Graphics 自繪（`gui/macos/make_icon.swift`）；介面內使用 SF Symbols 沒問題
+- 以時間 seek 影片：MOV／MP4 的 demuxer 以 DTS 找關鍵格，有 B-frame 時 DTS 領先 PTS，直接 seek 到目標時間會落在目標「之後」的關鍵格（實測要第 13 格卻拿到第 15 格）→ `VideoSource::seek` 先往前多退 `video_delay + 1` 格、丟掉第一個關鍵格之前的輸出，若該關鍵格仍晚於目標就把退後量加倍重來，再逐格丟到目標 PTS
+- `AVPlayerLayer` 的畫面不會被 `cacheDisplay`／離屏截圖擷取 → `--snapshot` 以 `AVAssetImageGenerator` 的靜態影格代替；播放器本身以 `--preview-check`（時間與格數）驗證
+- SwiftUI 的 `Text("第 \(n) 格")` 會依地區加千分位（「第 1,151 格」）→ 格數、編號一律用 `Text(verbatim:)`

@@ -2,165 +2,98 @@ import DCPMakerKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - 影片設定
+// The five steps that collect what goes into the DCP: 影像, 聲音, 字幕,
+// 影片資訊 (標記 is in BuildSteps.swift, next to the build step).
 
-struct GeneralPage: View {
-  @Bindable var store: ProjectStore
+// MARK: - 步驟 1：影像
 
-  private var reelChoice: Binding<Double> {
-    Binding(get: { store.project.reelSeconds }, set: { store.project.reelSeconds = $0 })
-  }
-
-  var body: some View {
-    Form {
-      Section {
-        TextField("片名", text: $store.project.title, prompt: Text("完整片名，顯示在放映伺服器上"))
-        Picker("類型", selection: $store.project.kind) {
-          ForEach(Vocabulary.kinds) { k in
-            Text(k.title).tag(k.id)
-          }
-        }
-        TextField("發行者", text: $store.project.issuer)
-      } header: {
-        Text("影片")
-      }
-
-      Section {
-        Picker("畫幅", selection: $store.project.container) {
-          ForEach(Vocabulary.containers) { c in Text(c.title).tag(c.id) }
-        }
-        .pickerStyle(.segmented)
-        FramingPreview(container: store.project.container,
-                       source: store.videoProbe.result?.video.map { ($0.width, $0.height) },
-                       sar: store.videoProbe.result?.video?.sar ?? 1,
-                       fit: store.project.fit)
-        Picker("比例不同時", selection: $store.project.fit) {
-          ForEach(Vocabulary.fits) { f in Text("\(f.title)（\(f.detail)）").tag(f.id) }
-        }
-        Picker("影格率", selection: $store.project.frameRate) {
-          Text("與來源相同").tag(Int?.none)
-          Divider()
-          ForEach(Vocabulary.frameRates, id: \.self) { r in Text("\(r) fps").tag(Int?.some(r)) }
-        }
-        Picker("來源色彩", selection: $store.project.color) {
-          ForEach(Vocabulary.colors) { c in Text(c.title).tag(c.id) }
-        }
-      } header: {
-        Text("畫面")
-      } footer: {
-        FormNote(Vocabulary.containers.first { $0.id == store.project.container }?.detail ?? "")
-      }
-
-      Section {
-        LabeledContent("影像碼率") {
-          HStack {
-            Slider(value: Binding(get: { Double(store.project.targetMbps) },
-                                  set: { store.project.targetMbps = Int($0.rounded()) }),
-                   in: 50...250, step: 10)
-            Text("\(store.project.targetMbps) Mbps").monospacedDigit().frame(width: 76, alignment: .trailing)
-          }
-        }
-        Picker("分段（Reel）", selection: reelChoice) {
-          Text("單一段").tag(0.0)
-          Text("每 10 分鐘").tag(600.0)
-          Text("每 15 分鐘").tag(900.0)
-          Text("每 20 分鐘").tag(1200.0)
-          if ![0.0, 600, 900, 1200].contains(store.project.reelSeconds) {
-            Text("每 \(Int(store.project.reelSeconds)) 秒").tag(store.project.reelSeconds)
-          }
-        }
-      } header: {
-        Text("編碼")
-      } footer: {
-        FormNote("DCI 上限 250 Mbps；150 Mbps 對 2K 已有餘裕。每段至少 1 秒，第一段建議長於 4 秒。")
-      }
-
-      Section {
-        TextField("片名代碼", text: $store.project.isdcf.title, prompt: Text("例如 MYFILM（留白則取自片名）"))
-        TextField("片商", text: $store.project.isdcf.studio, prompt: Text("例如 ISU"))
-        TextField("製作單位", text: $store.project.isdcf.facility, prompt: Text("例如 ISU"))
-        TextField("發行地區", text: $store.project.isdcf.territory, prompt: Text("INT 或 TW"))
-        TextField("分級", text: $store.project.isdcf.rating, prompt: Text("選填"))
-        Stepper("版本 \(store.project.isdcf.version)", value: $store.project.isdcf.version, in: 1...99)
-        Toggle("自訂 ContentTitleText", isOn: Binding(
-          get: { store.project.contentTitle != nil },
-          set: { store.project.contentTitle = $0 ? (store.tracks?.contentTitle ?? "") : nil }))
-        if store.project.contentTitle != nil {
-          TextField("ContentTitleText", text: Binding(get: { store.project.contentTitle ?? "" },
-                                                      set: { store.project.contentTitle = $0 }))
-            .font(.system(.body, design: .monospaced))
-        }
-      } header: {
-        Text("ISDCF 命名")
-      } footer: {
-        if let t = store.tracks?.contentTitle {
-          FormNote("上次產生：\(t)").textSelection(.enabled)
-        } else {
-          FormNote("ContentTitleText 依 ISDCF Digital Cinema Naming Convention 自動產生。")
-        }
-      }
-
-      Section("輸出") {
-        LabeledContent("DCP 資料夾") {
-          HStack {
-            Text(store.project.output.isEmpty ? "dcp/〈ISDCF 片名〉" : store.project.output)
-              .lineLimit(1).truncationMode(.middle).foregroundStyle(store.project.output.isEmpty ? .secondary : .primary)
-            Button("選擇…") {
-              if let u = ProjectFiles.chooseFolder(title: "選擇輸出資料夾", directory: store.folder) {
-                store.project.output = store.store(u)
-              }
-            }
-            if !store.project.output.isEmpty {
-              Button("預設") { store.project.output = "" }
-            }
-          }
-        }
-      }
-    }
-    .formStyle(.grouped)
-  }
-}
-
-// MARK: - 影像
-
-struct VideoPage: View {
+struct PictureStep: View {
   @Bindable var store: ProjectStore
   @State private var sequenceMode = false
 
+  private var video: ProbeResult.VideoInfo? { store.videoProbe.result?.video }
+
+  /// The sequence fields stay in one place whether or not a pattern is
+  /// entered yet, so typing a pattern does not lose the keyboard focus.
+  private var showsSequence: Bool { store.project.video?.isSequence ?? sequenceMode }
+
   var body: some View {
     Form {
-      Section {
-        Picker("來源", selection: $sequenceMode) {
-          Text("影片檔").tag(false)
-          Text("圖片序列").tag(true)
-        }
-        .pickerStyle(.segmented)
-      }
-      if sequenceMode { sequenceSection } else { movieSection }
       if store.project.video != nil {
-        Section("畫面配置") {
-          FramingPreview(container: store.project.container,
-                         source: store.videoProbe.result?.video.map { ($0.width, $0.height) },
-                         sar: store.videoProbe.result?.video?.sar ?? 1, fit: store.project.fit)
+        Section {
+          PreviewPane(preview: store.preview, container: store.project.container, fit: store.project.fit,
+                      fps: store.dcpFrameRate)
+        } header: {
+          Text("預覽")
+        } footer: {
+          FormNote(placementNote)
+        }
+      } else {
+        Section {
+          Picker("來源", selection: $sequenceMode) {
+            Text("影片檔").tag(false)
+            Text("圖片序列").tag(true)
+          }
+          .pickerStyle(.segmented)
         }
       }
+      if showsSequence {
+        sequenceSection
+      } else if store.project.video != nil {
+        movieSection
+      } else {
+        Section {
+          DropZone(title: "加入影片", message: "把影片檔拖曳到這裡，加入後可以直接預覽。\nProRes、DNxHD、H.264、FFV1… FFmpeg 讀得到的都可以。",
+                   symbol: "film.stack", types: UTType.mediaFiles) { store.setVideo($0) }
+        }
+      }
+      if store.project.video != nil { framingSection }
     }
     .formStyle(.grouped)
     .onAppear { sequenceMode = store.project.video?.isSequence ?? false }
   }
 
+  /// "畫面 1920 × 1080，左右各留 39 像素黑邊"
+  private var placementNote: String {
+    guard let v = video else { return "預覽中的黑邊或裁切，就是放映時的構圖；顏色以放映機為準。" }
+    return Framing.describe(sourceWidth: v.width, sourceHeight: v.height, sar: v.sar, container: store.project.container,
+                            fit: store.project.fit) + "。預覽呈現的是放映時的構圖；顏色以放映機為準。"
+  }
+
+  private var framingSection: some View {
+    Section {
+      Picker("畫幅", selection: $store.project.container) {
+        ForEach(Vocabulary.containers) { c in Text(c.title).tag(c.id) }
+      }
+      .pickerStyle(.segmented)
+      Picker("比例不同時", selection: $store.project.fit) {
+        ForEach(Vocabulary.fits) { f in Text("\(f.title)（\(f.detail)）").tag(f.id) }
+      }
+      Picker("影格率", selection: $store.project.frameRate) {
+        Text("與來源相同").tag(Int?.none)
+        Divider()
+        ForEach(Vocabulary.frameRates, id: \.self) { r in Text("\(r) fps").tag(Int?.some(r)) }
+      }
+      Picker("來源色彩", selection: $store.project.color) {
+        ForEach(Vocabulary.colors) { c in Text(c.title).tag(c.id) }
+      }
+    } header: {
+      Text("畫面")
+    } footer: {
+      FormNote((Vocabulary.containers.first { $0.id == store.project.container }?.detail ?? "")
+        + "。改變畫幅或比例，上面的預覽會跟著變。")
+    }
+  }
+
   @ViewBuilder
   private var movieSection: some View {
     Section {
-      if let url = store.videoURL, store.project.video?.isSequence == false {
+      if let url = store.videoURL {
         FileCard(url: url, symbol: "film", tint: .indigo,
                  onReplace: { if let u = ProjectFiles.chooseFile(title: "選擇影片", types: UTType.mediaFiles) { store.setVideo(u) } },
                  onRemove: { store.project.video = nil }) {
           probeView
         }
-      } else {
-        DropZone(title: "加入影片", message: "把影片檔拖曳到這裡。\nProRes、DNxHD、H.264、FFV1… FFmpeg 讀得到的都可以。",
-                 symbol: "film.stack", types: UTType.mediaFiles) { store.setVideo($0) }
       }
     } header: {
       Text("影片檔")
@@ -213,10 +146,21 @@ struct VideoPage: View {
         })) {
         ForEach(Vocabulary.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
       }
-      Stepper("起始編號 \(store.project.video?.startNumber ?? 0)", value: Binding(
+      Stepper(value: Binding(
         get: { store.project.video?.startNumber ?? 0 },
         set: { n in if var v = store.project.video, v.isSequence { v.startNumber = n; store.project.video = v } }),
-        in: 0...10_000_000)
+        in: 0...10_000_000) {
+        Text(verbatim: "起始編號 \(store.project.video?.startNumber ?? 0)")
+      }
+      if store.project.video != nil {
+        LabeledContent("長度") {
+          HStack {
+            Text(verbatim: store.preview.clock.frameCount.map { "\($0) 張" } ?? "找不到符合的檔案")
+              .foregroundStyle(store.preview.clock.frameCount == nil ? .orange : .primary)
+            Button("移除", role: .destructive) { store.project.video = nil }
+          }
+        }
+      }
     } header: {
       Text("圖片序列")
     } footer: {
@@ -237,9 +181,9 @@ struct VideoPage: View {
   }
 }
 
-// MARK: - 聲音
+// MARK: - 步驟 2：聲音
 
-struct AudioPage: View {
+struct SoundStep: View {
   @Bindable var store: ProjectStore
 
   var body: some View {
@@ -337,9 +281,9 @@ struct AudioPage: View {
   }
 }
 
-// MARK: - 字幕
+// MARK: - 步驟 3：字幕
 
-struct SubtitlePage: View {
+struct SubtitleStep: View {
   @Bindable var store: ProjectStore
 
   private var sub: Binding<Project.Subtitle>? {
@@ -466,6 +410,58 @@ struct SubtitlePage: View {
         }
       }
     }
+  }
+}
+
+// MARK: - 步驟 4：影片資訊
+
+struct DetailsStep: View {
+  @Bindable var store: ProjectStore
+
+  var body: some View {
+    Form {
+      Section {
+        TextField("片名", text: $store.project.title, prompt: Text("完整片名，顯示在放映伺服器上"))
+        Picker("類型", selection: $store.project.kind) {
+          ForEach(Vocabulary.kinds) { k in
+            Text(k.title).tag(k.id)
+          }
+        }
+        TextField("發行者", text: $store.project.issuer)
+      } header: {
+        Text("影片")
+      } footer: {
+        if store.project.kind == "feature" {
+          FormNote("劇情長片需要 FFEC 與 FFMC 標記，下一步會設定。")
+        }
+      }
+
+      Section {
+        TextField("片名代碼", text: $store.project.isdcf.title, prompt: Text("例如 MYFILM（留白則取自片名）"))
+        TextField("片商", text: $store.project.isdcf.studio, prompt: Text("例如 ISU"))
+        TextField("製作單位", text: $store.project.isdcf.facility, prompt: Text("例如 ISU"))
+        TextField("發行地區", text: $store.project.isdcf.territory, prompt: Text("INT 或 TW"))
+        TextField("分級", text: $store.project.isdcf.rating, prompt: Text("選填"))
+        Stepper("版本 \(store.project.isdcf.version)", value: $store.project.isdcf.version, in: 1...99)
+        Toggle("自訂 ContentTitleText", isOn: Binding(
+          get: { store.project.contentTitle != nil },
+          set: { store.project.contentTitle = $0 ? (store.tracks?.contentTitle ?? "") : nil }))
+        if store.project.contentTitle != nil {
+          TextField("ContentTitleText", text: Binding(get: { store.project.contentTitle ?? "" },
+                                                      set: { store.project.contentTitle = $0 }))
+            .font(.system(.body, design: .monospaced))
+        }
+      } header: {
+        Text("ISDCF 命名")
+      } footer: {
+        if let t = store.tracks?.contentTitle {
+          FormNote("上次產生：\(t)").textSelection(.enabled)
+        } else {
+          FormNote("ContentTitleText 依 ISDCF Digital Cinema Naming Convention 自動產生。")
+        }
+      }
+    }
+    .formStyle(.grouped)
   }
 }
 

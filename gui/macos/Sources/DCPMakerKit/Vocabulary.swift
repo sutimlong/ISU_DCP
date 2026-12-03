@@ -149,6 +149,20 @@ public enum Framing {
   }
 }
 
+extension Framing {
+  /// One line on where the picture lands, e.g. "畫面 1920 × 1080，左右各留 39 像素黑邊".
+  public static func describe(sourceWidth: Int, sourceHeight: Int, sar: Double = 1, container: String, fit: String)
+    -> String
+  {
+    let (cw, ch) = Vocabulary.containerSize(container)
+    let p = place(sourceWidth: sourceWidth, sourceHeight: sourceHeight, sar: sar, container: container, fit: fit)
+    if p.cropped { return "來源 \(sourceWidth) × \(sourceHeight) 會裁切以填滿 \(cw) × \(ch)" }
+    if p.width == cw && p.height == ch { return "來源 \(sourceWidth) × \(sourceHeight) 完整填滿 \(cw) × \(ch)" }
+    if p.width < cw { return "畫面 \(p.width) × \(p.height)，左右各留 \((cw - p.width) / 2) 像素黑邊" }
+    return "畫面 \(p.width) × \(p.height)，上下各留 \((ch - p.height) / 2) 像素黑邊"
+  }
+}
+
 /// HH:MM:SS:FF at an integer frame rate.
 public enum Timecode {
   public static func string(frames: Int, fps: Int) -> String {
